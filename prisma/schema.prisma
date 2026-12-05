@@ -89,6 +89,20 @@ model LeaveRequest {
 }
 
 // النوع: LEAVE_REQUESTED | LEAVE_APPROVED | LEAVE_REJECTED
+// نبض — الطبقة الأولى: اكتشاف اليوم الاستثنائي.
+// الاقتراح فقط (SUGGESTED)؛ لا يتخذ النظام أي قرار تلقائي — الموافقة/الرفض بيد الأدمن.
+// date بصيغة yyyy-MM-dd وفريد.
+model DayFlag {
+  date         String    @id
+  scannedCount Int
+  lateCount    Int
+  lateRatio    Float
+  status       String    @default("SUGGESTED") // SUGGESTED | APPROVED | REJECTED
+  reviewedById Int?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+}
+
 model Notification {
   id        Int      @id @default(autoincrement())
   userId    Int
