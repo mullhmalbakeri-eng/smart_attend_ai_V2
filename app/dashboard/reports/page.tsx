@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { 
   Calendar, 
   Download, 
-  Filter, 
   Users, 
   Clock,
   CheckCircle,
@@ -14,14 +13,10 @@ import {
   LogOut,
   FileText,
   Building2,
-  TrendingUp,
   Activity,
   ArrowUpRight,
   ArrowDownRight
 } from "lucide-react";
-import dynamic from 'next/dynamic';
-import html2canvas from "html2canvas";
-import * as rtlDetect from "rtl-detect";
 import { useToast } from "@/components/ui/toast";
 
 interface AttendanceRecord {
@@ -140,18 +135,6 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  // Process Arabic text for PDF - with safety guards
-  const processArabicText = (text: string) => {
-    try {
-      if (rtlDetect && typeof rtlDetect.isRtl === 'function' && rtlDetect.isRtl(text)) {
-        return text; // No reshaping - react-pdf handles Arabic natively
-      }
-    } catch (error) {
-      console.warn('Error processing Arabic text:', error);
-    }
-    return text;
   };
 
   const handleExport = () => {

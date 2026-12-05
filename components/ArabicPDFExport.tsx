@@ -1,8 +1,24 @@
 'use client';
 import { useEffect, useState } from 'react';
 
-export default function ArabicPDFExport({ records, summary, companyName, selectedDate, disabled = false }: any) {
-  const [PDFButton, setPDFButton] = useState<any>(null);
+interface PDFRecord {
+  user?: { name?: string; department?: { name?: string } | null } | null;
+  employee?: { name?: string; department?: { name?: string } | null } | null;
+  time?: string;
+  type?: string;
+  status?: string;
+}
+
+interface ArabicPDFExportProps {
+  records: PDFRecord[];
+  summary?: { total?: number; onTime?: number; late?: number; absent?: number } | null;
+  companyName?: string;
+  selectedDate: string;
+  disabled?: boolean;
+}
+
+export default function ArabicPDFExport({ records, summary, companyName, selectedDate, disabled = false }: ArabicPDFExportProps) {
+  const [PDFButton, setPDFButton] = useState<(() => Promise<void>) | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -135,7 +151,7 @@ export default function ArabicPDFExport({ records, summary, companyName, selecte
 
               {/* Table Rows */}
               <View style={styles.table}>
-                {records.map((r: any, i: number) => (
+                {records.map((r, i) => (
                   <View key={i} style={[styles.tableRow, {
                     backgroundColor: i % 2 === 0 ? '#FFFFFF' : '#F8FAFC'
                   }]}>

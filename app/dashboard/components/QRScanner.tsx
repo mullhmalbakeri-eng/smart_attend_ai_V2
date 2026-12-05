@@ -9,13 +9,14 @@ interface QRScannerProps {
 }
 
 export default function QRScanner({ onScanSuccess }: QRScannerProps) {
-  const scannerRef = useRef<any>(null);
+  const scannerRef = useRef<Html5QrcodeScanner | null>(null);
   const { addToast } = useToast();
 
   // Function to play success beep sound
   const playSuccessBeep = () => {
     try {
-      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioContextCtor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audioContext = new AudioContextCtor();
       const oscillator = audioContext.createOscillator();
       const gainNode = audioContext.createGain();
       
@@ -38,7 +39,8 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
   // Function to play error beep sound
   const playErrorBeep = () => {
     try {
-      const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioContextCtor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audioContext = new AudioContextCtor();
       const oscillator = audioContext.createOscillator();
       const gainNode = audioContext.createGain();
       
@@ -64,7 +66,7 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
       // Check if it's a UUID (our system format)
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       return uuidRegex.test(decodedText.trim());
-    } catch (error) {
+    } catch {
       return false;
     }
   };
@@ -77,14 +79,13 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
       "reader",
       { 
         fps: 10, 
-        qrbox: { width: 250, height: 250 },
-        verbose: false 
+        qrbox: { width: 250, height: 250 }
       },
       false
     );
 
     scanner.render(
-      (decodedText: any) => {
+      (decodedText: string) => {
         console.log("Scan Success:", decodedText);
         
         // Validate if this is a system-generated UUID
@@ -149,7 +150,7 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
           });
         }
       },
-      (error: any) => {
+      () => {
         // Normal scanning errors don't need user notification
       }
     );
@@ -158,10 +159,12 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
 
     // Cleanup function to prevent memory leaks
     return () => {
-      if (scannerRef.current && scannerRef.current.getState && scannerRef.current.getState() !== 1) {
-        scannerRef.current.stop().then(() => {
-          scannerRef.current.clear();
-        }).catch((err: any) => console.error("Scanner cleanup failed", err));
+      if (scannerRef.current) {
+        try {
+          scannerRef.current.clear().catch((err: unknown) => console.error("Scanner cleanup failed", err));
+        } catch (err) {
+          console.error("Scanner cleanup failed", err);
+        }
       }
     };
   }, [addToast, onScanSuccess]);

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Mail, Lock, Eye, EyeOff, AlertCircle, User, Shield } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, AlertCircle, Shield } from "lucide-react";
 import { z } from "zod";
 import { apiFetch } from '@/lib/fetcher';
 

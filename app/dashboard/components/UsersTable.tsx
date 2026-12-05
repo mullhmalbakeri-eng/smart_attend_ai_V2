@@ -38,7 +38,7 @@ export default function UsersTable() {
     password: ''
   });
   const [isMounted, setIsMounted] = useState(false);
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<{ role?: string } | null>(null);
   const [disableModal, setDisableModal] = useState<{ open: boolean; employee: Employee | null }>({
     open: false,
     employee: null,

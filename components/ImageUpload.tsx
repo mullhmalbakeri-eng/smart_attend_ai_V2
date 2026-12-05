@@ -43,7 +43,7 @@ export default function ImageUpload({ userId }: { userId: number }) {
       } else {
         alert(`Upload failed: ${result.error}`);
       }
-    } catch (error) {
+    } catch {
       alert('Upload failed: Network error');
     } finally {
       setUploading(false);

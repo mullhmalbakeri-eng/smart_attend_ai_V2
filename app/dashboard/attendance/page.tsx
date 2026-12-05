@@ -6,14 +6,15 @@ import QRScanner from "@/app/dashboard/components/QRScanner";
 import SmartAttendance from "@/app/dashboard/components/SmartAttendance";
 import { Users, QrCode, Camera, UserCheck, CheckCircle, XCircle } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
+import { User } from "@/types";
 
 export default function AttendancePage() {
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState<User[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [activeTab, setActiveTab] = useState("scanner");
   const [scanResult, setScanResult] = useState<{
     success: boolean;
-    employee?: any;
+    employee?: { name?: string; photo?: string | null };
     message?: string;
     error?: string;
   } | null>(null);
@@ -143,7 +144,7 @@ export default function AttendancePage() {
         setTimeout(() => setScanResult(null), 3000);
       }
 
-    } catch (error) {
+    } catch {
       toast.error("خطأ في الاتصال بالخادم");
       setIsScanning(false);
       setScanResult(null);
@@ -169,7 +170,7 @@ export default function AttendancePage() {
         toast.error(data.error || "فشل تسجيل الحضور");
       }
     })
-    .catch(error => {
+    .catch(() => {
       toast.error("فشل تسجيل الحضور");
     });
   };
@@ -260,12 +261,12 @@ export default function AttendancePage() {
               <p className="text-gray-600 mt-2">اضغط على زر QR لتوليد كود للموظف</p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {users.map((user: any) => (
+              {users.map((user) => (
                 <div key={user.id} className="bg-gray-50 p-6 rounded-xl">
                   <div className="flex items-center justify-between mb-4">
                     <div className="text-right">
                       <p className="font-bold text-gray-900">{user.name}</p>
-                      <p className="text-sm text-gray-600">{user.department}</p>
+                      <p className="text-sm text-gray-600">{typeof user.department === 'string' ? user.department : user.department?.name}</p>
                       <p className="text-sm text-gray-500">{user.email}</p>
                     </div>
                     <Users className="w-8 h-8 text-gray-400" />

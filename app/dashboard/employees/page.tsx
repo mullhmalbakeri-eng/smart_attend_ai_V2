@@ -5,16 +5,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Search, 
   Users, 
-  Building2, 
   QrCode, 
-  Plus, 
   X, 
   UserPlus,
   Activity,
   CheckCircle,
-  TrendingUp,
-  Settings,
-  FileText,
   AlertCircle,
   Loader2
 } from 'lucide-react';
@@ -157,9 +152,10 @@ export default function EmployeeDirectory() {
       
       alert('تم إضافة الموظف بنجاح');
       
-    } catch (error: any) {
-      setFormError(error.message);
-      alert(`خطأ: ${error.message}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'حدث خطأ غير متوقع';
+      setFormError(message);
+      alert(`خطأ: ${message}`);
     } finally {
       setFormLoading(false);
     }

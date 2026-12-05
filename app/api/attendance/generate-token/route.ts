@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
       { success: true, token },
       { headers: { 'Cache-Control': 'no-store' } }
     );
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Failed to generate token' }, { status: 500 });
   }
 }

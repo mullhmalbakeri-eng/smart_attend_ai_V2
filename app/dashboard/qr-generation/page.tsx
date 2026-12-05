@@ -5,9 +5,17 @@ import { QRCodeSVG } from "qrcode.react";
 import { Download, Printer, User, Mail, Building, Phone } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 
+interface QRUser {
+  id: number;
+  name: string;
+  email: string;
+  department: string;
+  phone?: string;
+}
+
 export default function QRGenerationPage() {
-  const [users, setUsers] = useState<any[]>([]);
-  const [selectedUser, setSelectedUser] = useState<any>(null);
+  const [users, setUsers] = useState<QRUser[]>([]);
+  const [selectedUser, setSelectedUser] = useState<QRUser | null>(null);
   const [qrValue, setQrValue] = useState<string>("");
   const { addToast } = useToast();
 
@@ -29,7 +37,7 @@ export default function QRGenerationPage() {
     fetchUsers();
   }, [addToast]);
 
-  const generateQR = (user: any) => {
+  const generateQR = (user: QRUser) => {
     const qrData = JSON.stringify({
       employeeId: user.id,
       name: user.name,

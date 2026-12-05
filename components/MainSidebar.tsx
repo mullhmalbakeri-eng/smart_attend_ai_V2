@@ -12,9 +12,10 @@ import {
   Menu,
   X
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
 interface SidebarItem {
-  icon: any;
+  icon: LucideIcon;
   label: string;
   href: string;
   active?: boolean;

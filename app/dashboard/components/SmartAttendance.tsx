@@ -8,7 +8,7 @@ import IDCardModal from "./IDCardModal";
 
 interface SmartAttendanceProps {
   users: User[];
-  attendanceRecords: any[];
+  attendanceRecords: { userId: number; timestamp: string | Date; type: string }[];
   onAttendance: (userId: number, dept: string, requestedType?: "In" | "Out") => void;
 }
 
@@ -43,11 +43,11 @@ export default function SmartAttendance({
       await onAttendance(userId, dept); // API will determine actual type
       // Use router.refresh() to update logs instantly
       router.refresh();
-    } catch (error: any) {
+    } catch (error) {
       // Show toast message instead of throwing error to prevent page crash
       addToast({
         title: "تنبيه",
-        description: error.message || "حدث خطأ أثناء تسجيل الحضور",
+        description: (error instanceof Error && error.message) || "حدث خطأ أثناء تسجيل الحضور",
         type: "success" // Use success type to avoid red error screen
       });
     } finally {

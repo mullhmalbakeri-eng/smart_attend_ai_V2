@@ -45,7 +45,7 @@ export default function DepartmentsPage() {
       const res = await apiFetch("/api/departments");
       const data = await res.json();
       setDepartments(data);
-    } catch (error) {
+    } catch {
       addToast({ title: "خطأ", description: "فشل تحميل الأقسام", type: "error" });
     } finally {
       setLoading(false);
@@ -77,7 +77,7 @@ export default function DepartmentsPage() {
       } else {
         throw new Error("فشل الحفظ");
       }
-    } catch (error) {
+    } catch {
       addToast({ title: "خطأ", description: "فشل حفظ القسم", type: "error" });
     }
   };
@@ -93,7 +93,7 @@ export default function DepartmentsPage() {
       } else {
         throw new Error("فشل الحذف");
       }
-    } catch (error) {
+    } catch {
       addToast({ title: "خطأ", description: "فشل حذف القسم", type: "error" });
     }
   };

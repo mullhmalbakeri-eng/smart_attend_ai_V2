@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
     const nextDay = new Date(targetDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
-    const whereClause: any = {
+    const whereClause: Prisma.AttendanceWhereInput = {
       timestamp: { gte: targetDate, lt: nextDay }
     };
 

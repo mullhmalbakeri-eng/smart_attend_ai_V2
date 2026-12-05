@@ -1,8 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { format } from "date-fns";
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     const latestAttendance = await prisma.attendance.findFirst({
       orderBy: { timestamp: 'desc' },

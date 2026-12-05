@@ -4,35 +4,23 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, X, CheckCircle, AlertCircle, ArrowRight, User, Smartphone, Calendar } from "lucide-react";
 import Link from "next/link";
-import { z } from "zod";
 import { apiFetch } from '@/lib/fetcher';
-
-// Email validation schema
-const emailSchema = z.string().email("البريد الإلكتروني غير صالح").regex(
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-  "البريد الإلكتروني يجب أن يكون بصيغة name@domain.com"
-);
+import type { Html5QrcodeScanner as Html5QrcodeScannerType } from "html5-qrcode";
 
 export default function EmployeeScanPage() {
   const [isScanning, setIsScanning] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [employeeName, setEmployeeName] = useState<string>("");
   const [showSuccess, setShowSuccess] = useState<boolean>(false);
-  const [email, setEmail] = useState<string>("");
-  const [emailError, setEmailError] = useState<string>("");
   const [cameraPermission, setCameraPermission] = useState<"granted" | "denied" | "prompt" | "unknown">("unknown");
   const [isMobile, setIsMobile] = useState(false);
   const [scanTime, setScanTime] = useState<string>("");
-  const [isScanningSuccess, setIsScanningSuccess] = useState(false);
   const [companyName, setCompanyName] = useState<string>("شركة الاتحاد");
   const [scanMessage, setScanMessage] = useState('');
   const [scanColor, setScanColor] = useState('green');
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
   const router = useRouter();
-
-  // Get userId from session
-  const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
     // Get real user data from the server-verified session
@@ -41,7 +29,6 @@ export default function EmployeeScanPage() {
         const res = await apiFetch('/api/auth/me');
         if (res.ok) {
           const data = await res.json();
-          setUserId(data.user.email);
           setEmployeeName(data.user.name);
         } else {
           router.push('/login');
@@ -86,10 +73,10 @@ export default function EmployeeScanPage() {
         // Check if permissions API is available
         if ('permissions' in navigator) {
           const result = await navigator.permissions.query({ name: 'camera' as PermissionName });
-          setCameraPermission(result.state as any);
+          setCameraPermission(result.state);
           
           result.addEventListener('change', () => {
-            setCameraPermission(result.state as any);
+            setCameraPermission(result.state);
           });
         } else {
           // Fallback for browsers that don't support permissions API
@@ -104,17 +91,6 @@ export default function EmployeeScanPage() {
     checkCameraPermission();
   }, []);
 
-  const validateEmail = (email: string): boolean => {
-    try {
-      emailSchema.parse(email);
-      setEmailError("");
-      return true;
-    } catch (error: any) {
-      setEmailError(error.errors?.[0]?.message || "البريد الإلكتروني غير صالح");
-      return false;
-    }
-  };
-
   const requestCameraPermission = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ 
@@ -127,7 +103,7 @@ export default function EmployeeScanPage() {
       stream.getTracks().forEach(track => track.stop());
       setCameraPermission('granted');
       return true;
-    } catch (error: any) {
+    } catch (error) {
       console.error('Camera permission denied:', error);
       setCameraPermission('denied');
       return false;
@@ -135,7 +111,7 @@ export default function EmployeeScanPage() {
   };
 
   useEffect(() => {
-    let scanner: any = null;
+    let scanner: Html5QrcodeScannerType | null = null;
 
     const startScanner = async () => {
       if (isScanning && !result) {
@@ -179,10 +155,10 @@ export default function EmployeeScanPage() {
           scanner.render(
             async (decodedText: string) => {
               setResult(decodedText);
-              scanner.clear();
+              scanner?.clear();
               handleVerify(decodedText);
             },
-            (error: any) => { 
+            (error: string) => { 
               // تجاهل أخطاء المسح اللحظية 
               console.log('Scanning error (normal):', error);
             }
@@ -196,7 +172,7 @@ export default function EmployeeScanPage() {
     return () => {
       if (scanner) {
         try {
-          scanner.clear().catch(() => {});
+          scanner.clear();
         } catch {}
       }
     };
@@ -231,16 +207,13 @@ export default function EmployeeScanPage() {
           const isCheckIn = data.attendance.type === 'IN';
           setScanMessage(isCheckIn ? '✅ تم تسجيل الحضور' : '🚪 تم تسجيل الخروج');
           setScanColor(isCheckIn ? 'green' : 'blue');
-          
-          setIsScanningSuccess(true);
-          setShowSuccess(true);
+
 
           // حل مشكلة التجمد - clearTimeout صحيح
           const timer = setTimeout(() => {
             setShowSuccess(false);
             setResult(null);
             setIsScanning(false);
-            setIsScanningSuccess(false);
             setScanMessage('');
           }, 5000);
 

@@ -3,14 +3,12 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Users, UserCheck, ClipboardCheck, Plus, FileText, Activity, RefreshCw } from "lucide-react";
-import IDCardModal from "@/app/dashboard/components/IDCardModal";
 import useSWR from 'swr';
 
 const fetcher = (url: string) => fetch(url).then(res => res.json());
 
 export default function Dashboard() {
   const router = useRouter();
-  const [showModal, setShowModal] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const [swrError, setSwrError] = useState<string | null>(null);
@@ -25,7 +23,7 @@ export default function Dashboard() {
   }, []);
 
   // Stable SWR configuration - DISABLE AUTO REFRESH
-  const { data: stats, error, isLoading, mutate } = useSWR(
+  const { data: stats, isLoading, mutate } = useSWR(
     isMounted ? '/api/dashboard/stats' : null, 
     fetcher, 
     {

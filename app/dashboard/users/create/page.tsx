@@ -2,9 +2,10 @@
 import { useState, useEffect } from "react";
 import { getDepartments } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import type { Department } from "@/types";
 
 export default function CreateUserPage() {
-  const [departments, setDepartments] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [departmentId, setDepartmentId] = useState<number | "">("");

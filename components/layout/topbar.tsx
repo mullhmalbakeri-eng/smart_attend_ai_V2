@@ -1,6 +1,6 @@
 "use client";
-import { Sun, Moon, User, LogOut, Search } from "lucide-react";
-import { useState, useEffect } from "react";
+import { Moon, LogOut, Search } from "lucide-react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 

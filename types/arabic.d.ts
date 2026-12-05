@@ -9,15 +9,16 @@ declare module 'rtl-detect' {
 declare module 'bidi-js' {
   interface BidiInstance {
     getReorderedString(text: string): string;
-    getReorderSegments(text: string): any[];
+    getReorderSegments(text: string): unknown[];
     getEmbeddingLevels(text: string): number[];
     getBidiCharType(char: string): string;
     getBidiCharTypeName(char: string): string;
     getMirroredCharacter(char: string): string;
-    getMirroredCharactersMap(): any;
+    getMirroredCharacters(char: string): string[];
+    getMirroredCharactersMap(): Record<string, string>;
     getCanonicalBracket(char: string): string;
-    openingToClosingBracket: any;
-    closingToOpeningBracket: any;
+    openingToClosingBracket: Record<string, string>;
+    closingToOpeningBracket: Record<string, string>;
   }
   
   function bidiFactory(): BidiInstance;

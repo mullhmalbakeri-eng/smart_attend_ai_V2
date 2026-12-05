@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 
 // تعطيل موظف (soft delete) — بلا حذف بيانات الحضور
 export async function DELETE(
@@ -54,7 +55,7 @@ export async function PATCH(
     const body = await request.json();
     const { name, role, departmentId, password } = body;
 
-    const updateData: any = {
+    const updateData: Prisma.EmployeeUncheckedUpdateInput = {
       name,
       role,
       departmentId: parseInt(departmentId)

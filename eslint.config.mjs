@@ -12,6 +12,14 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Legacy CommonJS utility scripts (unreferenced by the app):
+    "add-depts.js",
+    "add-employees.js",
+    "check.js",
+    "create-admin.js",
+    "seed-temp.js",
+    "scripts/clean-today.js",
+    "scripts/get-mobile-url.js",
   ]),
 ]);
 

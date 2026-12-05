@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Mail, ArrowLeft, CheckCircle, AlertCircle } from "lucide-react";
 import { z } from "zod";
@@ -16,7 +15,6 @@ const forgotPasswordSchema = z.object({
 type ForgotPasswordFormData = z.infer<typeof forgotPasswordSchema>;
 
 export default function ForgotPasswordPage() {
-  const router = useRouter();
   const [formData, setFormData] = useState<ForgotPasswordFormData>({
     email: ""
   });
@@ -59,7 +57,7 @@ export default function ForgotPasswordPage() {
       let data;
       try {
         data = JSON.parse(responseText);
-      } catch (jsonError) {
+      } catch {
         console.error('Server returned HTML/Non-JSON:', responseText);
         throw new Error('حدث خطأ في السيرفر، يرجى التحقق من مسار الـ API');
       }
@@ -71,11 +69,11 @@ export default function ForgotPasswordPage() {
       // Success
       setSuccess(true);
 
-    } catch (error: any) {
+    } catch (error) {
       if (error instanceof z.ZodError) {
         setError(error.errors[0]?.message || "بيانات غير صالحة");
       } else {
-        setError(error.message || "حدث خطأ غير متوقع");
+        setError((error instanceof Error && error.message) || "حدث خطأ غير متوقع");
       }
     } finally {
       setIsLoading(false);

@@ -31,14 +31,13 @@ export async function POST(req: Request) {
     const uploadDir = path.join(process.cwd(), "public", "uploads");
     try {
       await mkdir(uploadDir, { recursive: true });
-    } catch (error) {
-      // تجاهل خطأ المجلد إذا كان موجوداً
+    } catch {
+      // المجلد موجود مسبقاً - لا حاجة لإنشائه
     }
 
-    // معالجة الصورة باستخدام Sharp
+    // معالجة الصورة وتحويلها إلى WebP باستخدام مكتبة Sharp
     let processedBuffer = buffer;
     const timestamp = Date.now();
-    const fileExtension = file.name.split('.').pop() || 'jpg';
     const safeFilename = `${userId}-${timestamp}.webp`;
     const filePath = path.join(uploadDir, safeFilename);
 

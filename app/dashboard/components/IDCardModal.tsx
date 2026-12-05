@@ -10,7 +10,7 @@ interface IDCardModalProps {
 }
 
 export default function IDCardModal({ user, isOpen, onClose }: IDCardModalProps) {
-  const [qrCodeUrl, setQrCodeUrl] = useState("");
+  const [qrCodeUrl] = useState("");
 
   if (!isOpen || !user) return null;
 

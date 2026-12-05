@@ -1,11 +1,16 @@
 "use client";
 
 import { useState, useEffect, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+
+interface SearchUser {
+  name: string;
+  email: string;
+  department?: { name?: string } | null;
+}
 
 interface SearchUsersProps {
-  initialUsers: any[]; // Replace 'any' with your User type after inspection
-  onSearchResult: (users: any[]) => void;
+  initialUsers: SearchUser[];
+  onSearchResult: (users: SearchUser[]) => void;
 }
 
 const SearchUsers: React.FC<SearchUsersProps> = ({ initialUsers, onSearchResult }) => {

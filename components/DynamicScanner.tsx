@@ -207,7 +207,7 @@ export default function DynamicScanner({ className = "" }: { className?: string 
       <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-8">
         <h2 className="text-2xl font-bold mb-6 text-[#1e293b]">تسجيلات الدخول المباشرة</h2>
         <div className="space-y-3 max-h-80 overflow-y-auto">
-          {stats.recentCheckIns.map((checkIn, index: number) => (
+          {stats.recentCheckIns.map((checkIn) => (
             <div
               key={checkIn.id}
               className="flex items-center justify-between p-4 bg-slate-50 rounded-lg border border-slate-200"
