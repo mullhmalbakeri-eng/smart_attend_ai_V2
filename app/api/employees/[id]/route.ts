@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+// تعطيل موظف (soft delete) — بلا حذف بيانات الحضور
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -13,18 +14,24 @@ export async function DELETE(
       return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
     }
 
-    await prisma.attendance.deleteMany({
-      where: { employeeId: id }
+    const employee = await prisma.employee.update({
+      where: { id },
+      data: { isActive: false },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        departmentId: true,
+        isActive: true,
+        department: { select: { id: true, name: true } },
+      },
     });
 
-    await prisma.employee.delete({
-      where: { id }
-    });
-
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, employee });
 
   } catch (error) {
-    console.error('Error deleting employee:', error);
+    console.error('Error disabling employee:', error);
     return NextResponse.json(
       { error: 'Failed to delete employee' },
       { status: 500 }

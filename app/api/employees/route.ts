@@ -15,11 +15,14 @@ const employeeSelect = {
   department: { select: { id: true, name: true } },
 } as const;
 
-// جلب الموظفين النشطين فقط
-export async function GET() {
+// جلب الموظفين النشطين فقط (?status=all يعيد الجميع — لعرض المعطّلين أيضاً)
+export async function GET(request: Request) {
   try {
+    const url = new URL(request.url);
+    const status = url.searchParams.get('status');
+
     const employees = await prisma.employee.findMany({
-      where: { isActive: true },
+      where: status === 'all' ? {} : { isActive: true },
       select: employeeSelect,
       orderBy: { name: 'asc' },
     });

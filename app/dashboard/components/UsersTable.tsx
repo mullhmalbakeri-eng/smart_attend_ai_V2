@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { Search, Plus, Edit, Trash2, X, User, Mail, Shield } from 'lucide-react';
+import { Search, Plus, Edit, Trash2, X, User, Mail, Shield, RotateCcw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { apiFetch } from '@/lib/fetcher';
 
 interface Employee {
   id: number;
@@ -10,6 +11,7 @@ interface Employee {
   email: string;
   role: string;
   departmentId: number;
+  isActive: boolean;
   department?: {
     name: string;
   };
@@ -37,13 +39,25 @@ export default function UsersTable() {
   });
   const [isMounted, setIsMounted] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [disableModal, setDisableModal] = useState<{ open: boolean; employee: Employee | null }>({
+    open: false,
+    employee: null,
+  });
 
   useEffect(() => {
     setIsMounted(true);
-    const userData = localStorage.getItem('user');
-    if (userData) {
-      setUser(JSON.parse(userData));
-    }
+    const fetchUser = async () => {
+      try {
+        const res = await apiFetch('/api/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          setUser(data.user);
+        }
+      } catch (error) {
+        console.error('Error fetching user:', error);
+      }
+    };
+    fetchUser();
   }, []);
 
   useEffect(() => {
@@ -53,7 +67,7 @@ export default function UsersTable() {
 
   const fetchEmployees = async () => {
     try {
-      const response = await fetch('/api/employees');
+      const response = await apiFetch('/api/employees?status=all');
       if (response.ok) {
         const data = await response.json();
         setEmployees(data);
@@ -67,7 +81,7 @@ export default function UsersTable() {
 
   const fetchDepartments = async () => {
     try {
-      const response = await fetch('/api/departments');
+      const response = await apiFetch('/api/departments');
       if (response.ok) {
         const data = await response.json();
         setDepartments(data);
@@ -88,7 +102,7 @@ export default function UsersTable() {
         ? { ...formData, id: employeeToEdit.id }
         : formData;
       
-      const response = await fetch(url, {
+      const response = await apiFetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
@@ -128,19 +142,36 @@ export default function UsersTable() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: number) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا الموظف؟')) {
-      try {
-        const response = await fetch(`/api/employees/${id}`, {
-          method: 'DELETE',
-        });
+  const openDisableModal = (employee: Employee) => {
+    setDisableModal({ open: true, employee });
+  };
 
-        if (response.ok) {
-          await fetchEmployees();
-        }
-      } catch (error) {
-        console.error('Error deleting employee:', error);
+  const confirmDisable = async () => {
+    if (!disableModal.employee) return;
+    try {
+      const response = await apiFetch(`/api/employees/${disableModal.employee.id}`, {
+        method: 'DELETE',
+      });
+      if (response.ok) {
+        await fetchEmployees();
       }
+    } catch (error) {
+      console.error('Error disabling employee:', error);
+    } finally {
+      setDisableModal({ open: false, employee: null });
+    }
+  };
+
+  const handleRestore = async (employee: Employee) => {
+    try {
+      const response = await apiFetch(`/api/employees/${employee.id}/restore`, {
+        method: 'POST',
+      });
+      if (response.ok) {
+        await fetchEmployees();
+      }
+    } catch (error) {
+      console.error('Error restoring employee:', error);
     }
   };
 
@@ -196,6 +227,7 @@ export default function UsersTable() {
               <th className="text-right px-6 py-3 text-sm font-medium text-slate-900">البريد الإلكتروني</th>
               <th className="text-right px-6 py-3 text-sm font-medium text-slate-900">القسم</th>
               <th className="text-right px-6 py-3 text-sm font-medium text-slate-900">الدور</th>
+              <th className="text-right px-6 py-3 text-sm font-medium text-slate-900">الحالة</th>
               {user?.role === 'ADMIN' && (
                 <th className="text-right px-6 py-3 text-sm font-medium text-slate-900">الإجراءات</th>
               )}
@@ -204,19 +236,19 @@ export default function UsersTable() {
           <tbody className="divide-y divide-slate-200">
             {loading ? (
               <tr>
-                <td colSpan={user?.role === 'ADMIN' ? 5 : 4} className="text-center py-8 text-slate-600">
+                <td colSpan={user?.role === 'ADMIN' ? 6 : 5} className="text-center py-8 text-slate-600">
                   جاري التحميل...
                 </td>
               </tr>
             ) : filteredEmployees.length === 0 ? (
               <tr>
-                <td colSpan={user?.role === 'ADMIN' ? 5 : 4} className="text-center py-8 text-slate-600">
+                <td colSpan={user?.role === 'ADMIN' ? 6 : 5} className="text-center py-8 text-slate-600">
                   لا توجد بيانات
                 </td>
               </tr>
             ) : (
               filteredEmployees.map((employee) => (
-                <tr key={employee.id} className="hover:bg-slate-50 transition-colors">
+                <tr key={employee.id} className={`hover:bg-slate-50 transition-colors ${employee.isActive === false ? 'opacity-60 bg-slate-50/50' : ''}`}>
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 bg-slate-100 rounded-full flex items-center justify-center">
@@ -246,21 +278,42 @@ export default function UsersTable() {
                       {employee.role === 'ADMIN' ? 'مدير' : 'موظف'}
                     </span>
                   </td>
+                  <td className="px-6 py-4">
+                    <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${
+                      employee.isActive === false
+                        ? 'bg-slate-100 text-slate-500'
+                        : 'bg-green-100 text-green-700'
+                    }`}>
+                      {employee.isActive === false ? 'معطّل' : 'نشط'}
+                    </span>
+                  </td>
                   {user?.role === 'ADMIN' && (
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleEdit(employee)}
                           className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                          title="تعديل"
                         >
                           <Edit className="w-4 h-4" />
                         </button>
-                        <button
-                          onClick={() => handleDelete(employee.id)}
-                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {employee.isActive === false ? (
+                          <button
+                            onClick={() => handleRestore(employee)}
+                            className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
+                            title="إعادة التفعيل"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => openDisableModal(employee)}
+                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            title="تعطيل"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   )}
@@ -371,6 +424,32 @@ export default function UsersTable() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {disableModal.open && disableModal.employee && (
+        <div className="fixed inset-0 z-[999] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setDisableModal({ open: false, employee: null })} />
+          <div className="bg-white relative w-full max-w-sm p-6 border border-slate-200 rounded-lg shadow-xl">
+            <h3 className="text-lg font-bold text-slate-900 mb-2">تعطيل الموظف</h3>
+            <p className="text-slate-600 mb-6">
+              هل أنت متأكد من تعطيل حساب <span className="font-medium text-slate-900">{disableModal.employee.name}</span>؟ لن يتمكن من تسجيل الدخول، لكن سجلاته التاريخية (الحضور والإجازات) ستبقى محفوظة.
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setDisableModal({ open: false, employee: null })}
+                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+              >
+                إلغاء
+              </button>
+              <button
+                onClick={confirmDisable}
+                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+              >
+                تعطيل
+              </button>
+            </div>
           </div>
         </div>
       )}

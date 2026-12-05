@@ -3,12 +3,20 @@ import { prisma } from "@/lib/prisma";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import jwt from "jsonwebtoken";
+import { verifySession } from "@/lib/auth";
 
 const QR_SECRET = process.env.QR_SECRET || 'smart-attend-qr-secret-2026-strong-key';
 
 export async function POST(request: NextRequest) {
   try {
-    const { token, userId: sessionUserId } = await request.json();
+    const authToken = request.cookies.get('auth-token')?.value;
+    const session = authToken ? await verifySession(authToken) : null;
+
+    if (!session) {
+      return NextResponse.json({ error: "غير مسجل دخول" }, { status: 401 });
+    }
+
+    const { token } = await request.json();
 
     if (!token) {
       return NextResponse.json({ error: "Token is required" }, { status: 400 });
@@ -55,12 +63,17 @@ export async function POST(request: NextRequest) {
 
     // ابحث عن الموظف بالـ email
     const employee = await prisma.employee.findUnique({
-      where: { email: sessionUserId },
-      include: { department: true }
+      where: { email: session.email },
+      select: { id: true, name: true, email: true, isActive: true }
     });
 
     if (!employee) {
       return NextResponse.json({ error: "الموظف غير موجود" }, { status: 404 });
+    }
+
+    // الموظف المعطّل لا يُسمح له بالمسح مهما كانت الجلسة صالحة
+    if (!employee.isActive) {
+      return NextResponse.json({ error: "هذا الحساب معطّل، تواصل مع الإدارة" }, { status: 403 });
     }
 
     // تحقق من عدم التكرار خلال 5 دقائق
@@ -108,12 +121,24 @@ const attendanceType = !lastAttendance ? 'IN' : 'OUT';
       ? 'تم تسجيل الحضور بنجاح' 
       : 'تم تسجيل الخروج بنجاح';
 
-    // تحديد الحالة LATE أو ON_TIME
+    // جلب إعدادات الشركة (وقت الدوام + مهلة السماح)
+    const settings = await prisma.companySettings.findFirst();
+    const graceMinutes = settings?.gracePeriodMinutes ?? 5;
+    const [startHour, startMin] = (settings?.workStartTime ?? '09:00').split(':').map(Number);
+    const [endHour, endMin] = (settings?.workEndTime ?? '17:00').split(':').map(Number);
+
+    const now = new Date();
     let attendanceStatus = 'ON_TIME';
+
     if (attendanceType === 'IN') {
       const workStart = new Date();
-      workStart.setHours(9, 15, 0, 0); // 9:00 + 15 دقيقة grace
-      if (new Date() > workStart) attendanceStatus = 'LATE';
+      workStart.setHours(startHour, startMin + graceMinutes, 0, 0);
+      if (now > workStart) attendanceStatus = 'LATE';
+    } else {
+      // OUT: المعيار العالمي، الخروج المتأخر مش "متأخر" — فقط الخروج المبكر يُعتبر استثناء
+      const workEnd = new Date();
+      workEnd.setHours(endHour, endMin, 0, 0);
+      attendanceStatus = now < workEnd ? 'EARLY_LEAVE' : 'ON_TIME';
     }
 
     // إنشاء سجل الحضور
@@ -126,7 +151,7 @@ const attendanceType = !lastAttendance ? 'IN' : 'OUT';
         date: new Date()
       },
       include: {
-        employee: { include: { department: true } }
+        employee: { select: { id: true, name: true } }
       }
     });
 
