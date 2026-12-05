@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -104,7 +105,9 @@ async function main() {
     ];
 
     for (const emp of employees) {
-      await prisma.employee.create({ data: emp });
+      await prisma.employee.create({
+        data: { ...emp, password: await bcrypt.hash(emp.password, 10) },
+      });
     }
     console.log('✅ 10 Etihad Company employees created');
 

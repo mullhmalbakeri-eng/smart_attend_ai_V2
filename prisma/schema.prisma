@@ -8,16 +8,21 @@ datasource db {
 }
 
 model Employee {
-  id           Int          @id @default(autoincrement())
-  email        String       @unique
-  name         String
-  password     String
-  role         String       @default("EMPLOYEE")
-  departmentId Int
-  createdAt    DateTime     @default(now())
-  attendances  Attendance[]
-  qrTokens     QrToken[]
-  department   Department   @relation(fields: [departmentId], references: [id])
+  id                 Int            @id @default(autoincrement())
+  email              String         @unique
+  name               String
+  password           String
+  role               String         @default("EMPLOYEE")
+  departmentId       Int
+  annualLeaveBalance Int            @default(21)
+  isActive           Boolean        @default(true)
+  createdAt          DateTime       @default(now())
+  attendances        Attendance[]
+  qrTokens           QrToken[]
+  leaveRequests      LeaveRequest[] @relation("EmployeeLeaveRequests")
+  reviewedLeaves     LeaveRequest[] @relation("ReviewerLeaveRequests")
+  department         Department     @relation(fields: [departmentId], references: [id])
+  notifications      Notification[]
 }
 
 model Department {
@@ -44,7 +49,7 @@ model QrToken {
   expiresAt  DateTime
   isUsed     Boolean  @default(false)
   employee   Employee @relation(fields: [employeeId], references: [id])
-  
+
   @@index([token])
   @@index([expiresAt])
   @@index([employeeId])
@@ -59,4 +64,42 @@ model CompanySettings {
   gracePeriodMinutes Int      @default(15)
   qrRefreshInterval  Int      @default(30)
   createdAt          DateTime @default(now())
+}
+
+// نوع الإجازة: ANNUAL | SICK | EMERGENCY | UNPAID
+// الحالة: PENDING | APPROVED | REJECTED
+model LeaveRequest {
+  id           Int       @id @default(autoincrement())
+  employeeId   Int
+  type         String
+  startDate    DateTime
+  endDate      DateTime
+  reason       String?
+  status       String    @default("PENDING")
+  reviewedById Int?
+  reviewNote   String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  employee     Employee  @relation("EmployeeLeaveRequests", fields: [employeeId], references: [id])
+  reviewedBy   Employee? @relation("ReviewerLeaveRequests", fields: [reviewedById], references: [id])
+
+  @@index([employeeId])
+  @@index([status])
+}
+
+// النوع: LEAVE_REQUESTED | LEAVE_APPROVED | LEAVE_REJECTED
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  type      String
+  message   String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      Employee @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([read])
 }
