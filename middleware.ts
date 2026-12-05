@@ -1,0 +1,82 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { verifySession } from '@/lib/auth';
+
+const ADMIN_ONLY_DASHBOARD_PATHS = [
+  '/dashboard/users',
+  '/dashboard/settings',
+  '/dashboard/live-monitor',
+  '/dashboard/reports',
+];
+
+const PUBLIC_API_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/me',
+  '/api/auth/forgot-password',
+]);
+
+const ADMIN_API_PREFIXES = [
+  '/api/departments',
+  '/api/employees',
+  '/api/upload',
+];
+
+function isAdmin(session: { role?: string } | null): boolean {
+  return session?.role?.toUpperCase() === 'ADMIN';
+}
+
+export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const token = request.cookies.get('auth-token')?.value;
+  const session = token ? await verifySession(token) : null;
+
+  // ---------- API routes ----------
+  if (pathname.startsWith('/api/')) {
+    // CORS preflight never carries credentials
+    if (request.method === 'OPTIONS') {
+      return NextResponse.next();
+    }
+
+    if (PUBLIC_API_PATHS.has(pathname)) {
+      return NextResponse.next();
+    }
+
+    if (!session) {
+      return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+    }
+
+    const needsAdmin =
+      ADMIN_API_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ||
+      (pathname === '/api/company-settings' && request.method !== 'GET') ||
+      // /api/leaves/<id> is the review endpoint (admin only) —
+      // the bare /api/leaves list/create stays available to every employee
+      pathname.startsWith('/api/leaves/');
+
+    if (needsAdmin && !isAdmin(session)) {
+      return NextResponse.json({ error: 'غير مصرح لك بهذا الإجراء' }, { status: 403 });
+    }
+
+    return NextResponse.next();
+  }
+
+  // ---------- Dashboard pages ----------
+  if (!session) {
+    const loginUrl = new URL('/login', request.url);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  const isAdminOnlyPath = ADMIN_ONLY_DASHBOARD_PATHS.some((path) =>
+    pathname.startsWith(path)
+  );
+
+  if (isAdminOnlyPath && !isAdmin(session)) {
+    const scanUrl = new URL('/dashboard/scan', request.url);
+    return NextResponse.redirect(scanUrl);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ['/dashboard/:path*', '/api/:path*'],
+};

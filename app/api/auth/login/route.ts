@@ -1,17 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import bcrypt from 'bcryptjs';
+import { signSession } from '@/lib/auth';
+
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'http://localhost:3000';
 
 export async function POST(request: NextRequest) {
   try {
-    // Debug: Log the connection source
-    const host = request.headers.get('host');
-    const userAgent = request.headers.get('user-agent');
-    console.log("Login attempt from:", host);
-    console.log("User-Agent:", userAgent);
-    
     const { email, password } = await request.json();
-    console.log("Login Payload received:", { email, password });
-    
     const normalizedEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
     
     if (!normalizedEmail || typeof password !== "string" || password.length === 0) {
@@ -20,7 +16,7 @@ export async function POST(request: NextRequest) {
         { 
           status: 400,
           headers: {
-            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
             'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
             'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           }
@@ -28,28 +24,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Ensure database connection
-    await prisma.$connect();
-    console.log("PRISMA CONNECTED SUCCESSFULLY");
-
     // Database query with error handling
     let user;
     try {
-      console.log("Attempting Prisma query for email:", normalizedEmail);
       user = await prisma.employee.findUnique({
         where: { email: normalizedEmail },
       });
-      console.log("Prisma query result:", user);
     } catch (dbError) {
+      const message = dbError instanceof Error ? dbError.message : String(dbError);
+      const code = (dbError as { code?: string }).code;
       console.error("PRISMA DATABASE ERROR:", dbError);
-      console.error("Error code:", dbError.code);
-      console.error("Error message:", dbError.message);
+      console.error("Error code:", code);
+      console.error("Error message:", message);
       return NextResponse.json(
-        { error: "خطأ في الاتصال بقاعدة البيانات", details: dbError.message }, 
+        { error: "خطأ في الاتصال بقاعدة البيانات", details: message }, 
         { 
           status: 500,
           headers: {
-            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
             'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
             'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           }
@@ -58,13 +50,12 @@ export async function POST(request: NextRequest) {
     }
 
     if (!user) {
-      console.log("User not found:", normalizedEmail);
       return NextResponse.json(
-        { error: "البريد الإلكتروني غير مسجل" }, 
-        { 
+        { error: "البريد الإلكتروني غير مسجل" },
+        {
           status: 401,
           headers: {
-            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
             'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
             'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           }
@@ -72,14 +63,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (user.password !== password) {
-      console.log("Password mismatch for user:", normalizedEmail);
+    if (!user.isActive) {
       return NextResponse.json(
-        { error: "كلمة المرور غير صحيحة" }, 
-        { 
+        { error: "هذا الحساب معطّل، يرجى التواصل مع الإدارة" },
+        {
           status: 401,
           headers: {
-            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+            'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          }
+        }
+      );
+    }
+
+    const passwordMatch = await bcrypt.compare(password, user.password);
+    if (!passwordMatch) {
+      return NextResponse.json(
+        { error: "كلمة المرور غير صحيحة" },
+        {
+          status: 401,
+          headers: {
+            'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
             'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
             'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           }
@@ -87,10 +92,14 @@ export async function POST(request: NextRequest) {
       );
     }
     
-    console.log("Authentication successful for user:", user.name);
-    console.log("Login Successful for user, sending response...");
-    
-    return NextResponse.json({
+    const token = await signSession({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+    });
+
+    const response = NextResponse.json({
       user: {
         id: user.id,
         name: user.name,
@@ -98,16 +107,24 @@ export async function POST(request: NextRequest) {
         role: user.role,
         roleUpper: user.role?.toUpperCase() || user.role
       }
-    }, { 
+    }, {
       status: 200,
       headers: {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-        // Mobile-friendly cookie settings
-        'Set-Cookie': `auth-token=${user.id}-${user.role}; Path=/; HttpOnly; SameSite=lax; MaxAge=86400; Secure=false`
       }
     });
+
+    response.cookies.set('auth-token', token, {
+      httpOnly: true,
+      path: '/',
+      sameSite: 'none',
+      maxAge: 60 * 60 * 24, // 24 ساعة
+      secure: true, // دائماً true للعمل مع ngrok HTTPS
+    });
+
+    return response;
 
   } catch (error) {
     console.error("Login API Error:", error);
@@ -116,17 +133,12 @@ export async function POST(request: NextRequest) {
       { 
         status: 500,
         headers: {
-          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         }
       }
     );
-  } finally {
-    // Always disconnect to prevent connection leaks
-    try { 
-      await prisma.$disconnect(); 
-    } catch {}
   }
 }
 

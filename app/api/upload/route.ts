@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
-import { prisma } from "@/lib/prisma";
 import sharp from "sharp";
 
 export async function POST(req: Request) {
@@ -64,13 +63,8 @@ export async function POST(req: Request) {
     // كتابة الملف على الهارد ديسك
     await writeFile(filePath, processedBuffer);
 
-    // تحديث مسار الصورة في قاعدة البيانات (المسار النسبي)
     const relativePath = `/uploads/${safeFilename}`;
-    await prisma.user.update({
-      where: { id: Number(userId) },
-      data: { image: relativePath },
-    });
-    
+
     return NextResponse.json({ 
       success: true, 
       imagePath: relativePath,

@@ -57,7 +57,17 @@ export async function PATCH(
     const employee = await prisma.employee.update({
       where: { id },
       data: updateData,
-      include: { department: true }
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        departmentId: true,
+        isActive: true,
+        annualLeaveBalance: true,
+        createdAt: true,
+        department: { select: { id: true, name: true } },
+      }
     });
 
     return NextResponse.json(employee);

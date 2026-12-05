@@ -1,15 +1,31 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import bcrypt from 'bcryptjs';
 
-// جلب الموظفين
+// لا يُرجَع حقل password أبداً
+const employeeSelect = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  departmentId: true,
+  isActive: true,
+  annualLeaveBalance: true,
+  createdAt: true,
+  department: { select: { id: true, name: true } },
+} as const;
+
+// جلب الموظفين النشطين فقط
 export async function GET() {
   try {
     const employees = await prisma.employee.findMany({
-      include: { department: true }
+      where: { isActive: true },
+      select: employeeSelect,
+      orderBy: { name: 'asc' },
     });
     return NextResponse.json(employees, { status: 200 });
   } catch (error) {
-    console.log("DETAILED PRISMA ERROR:", error);
+    console.error('GET /api/employees error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }
@@ -18,7 +34,6 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const data = await req.json();
-    console.log("Incoming Data:", data);
     const departmentId = Number(data.departmentId);
     if (!data?.name || !data?.email || !departmentId) {
       return NextResponse.json(
@@ -27,20 +42,22 @@ export async function POST(req: Request) {
       );
     }
 
+    const hashedPassword = await bcrypt.hash(data.password || '123456', 10);
+
     const employee = await prisma.employee.create({
       data: {
         name: data.name,
         email: data.email,
-        password: data.password || '123456',
+        password: hashedPassword,
         role: data.role || 'EMPLOYEE',
         departmentId,
       },
-      include: { department: true }
+      select: employeeSelect,
     });
     return NextResponse.json(employee, { status: 201 });
   } catch (error: unknown) {
     const err = error as Error;
-    console.log("DETAILED PRISMA ERROR:", err);
+    console.error('POST /api/employees error:', err);
     return NextResponse.json({ error: err.message }, { status: 400 });
   }
 }
@@ -49,7 +66,6 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const data = await req.json();
-    console.log("Incoming Data:", data);
     const id = Number(data.id);
     const departmentId = Number(data.departmentId);
     if (!id || !data?.name || !data?.email || !departmentId) {
@@ -65,41 +81,15 @@ export async function PATCH(req: Request) {
         name: data.name,
         role: data.role || 'EMPLOYEE',
         departmentId,
-        ...(data.password ? { password: data.password } : {}),
+        ...(data.password ? { password: await bcrypt.hash(data.password, 10) } : {}),
       },
-      include: { department: true }
+      select: employeeSelect,
     });
 
     return NextResponse.json(employee, { status: 200 });
   } catch (error: unknown) {
     const err = error as Error;
-    console.log("DETAILED PRISMA ERROR:", err);
-    return NextResponse.json({ error: err.message }, { status: 400 });
-  }
-}
-
-// حذف موظف
-export async function DELETE(req: Request) {
-  try {
-    const data = await req.json();
-    const id = Number(data.id);
-    
-    if (!id) {
-      return NextResponse.json(
-        { error: "id is required" },
-        { status: 400 }
-      );
-    }
-
-    const employee = await prisma.employee.delete({
-      where: { id },
-      include: { department: true }
-    });
-
-    return NextResponse.json(employee, { status: 200 });
-  } catch (error: unknown) {
-    const err = error as Error;
-    console.log("DETAILED PRISMA ERROR:", err);
+    console.error('PATCH /api/employees error:', err);
     return NextResponse.json({ error: err.message }, { status: 400 });
   }
 }
