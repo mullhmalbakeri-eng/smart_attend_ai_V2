@@ -34,6 +34,13 @@ interface AttendanceRecord {
       name: string;
     };
   };
+  employee?: {
+    name?: string;
+    email?: string;
+    department?: {
+      name?: string;
+    };
+  };
   type: string;
   status: string;
   statusBadge: {
@@ -69,12 +76,37 @@ export default function ReportsPage() {
   });
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [selectedDate, setSelectedDate] = useState<string>("");
   const [companyName, setCompanyName] = useState("شركة الاتحاد");
 
   useEffect(() => {
-    loadAttendanceData();
+    loadLatestDateWithAttendance();
     loadCompanyName();
+  }, []);
+
+  const loadLatestDateWithAttendance = async () => {
+    try {
+      const response = await fetch('/api/attendance/latest-date');
+      if (response.ok) {
+        const data = await response.json();
+        if (data.date) {
+          setSelectedDate(data.date);
+        } else {
+          setSelectedDate(new Date().toISOString().split('T')[0]);
+        }
+      } else {
+        setSelectedDate(new Date().toISOString().split('T')[0]);
+      }
+    } catch (error) {
+      console.error('Failed to load latest date:', error);
+      setSelectedDate(new Date().toISOString().split('T')[0]);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedDate) {
+      loadAttendanceData();
+    }
   }, [selectedDate]);
 
   const loadCompanyName = async () => {
@@ -197,6 +229,8 @@ export default function ReportsPage() {
       case 'OUT':
       case 'EARLY_OUT':
         return <LogOut className="w-4 h-4" />;
+      case 'EARLY_LEAVE':
+        return <LogOut className="w-4 h-4" />;
       default:
         return <Clock className="w-4 h-4" />;
     }
@@ -213,6 +247,8 @@ export default function ReportsPage() {
       case 'OUT':
       case 'EARLY_OUT':
         return 'bg-blue-100 text-blue-800 border-blue-200';
+      case 'EARLY_LEAVE':
+        return 'bg-orange-100 text-orange-800 border-orange-200';
       default:
         return 'bg-gray-100 text-gray-800 border-gray-200';
     }

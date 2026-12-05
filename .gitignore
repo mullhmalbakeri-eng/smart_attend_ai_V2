@@ -44,3 +44,10 @@ __pycache__/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# databases & local binaries / outputs
+prisma/dev.db
+*.exe
+*.zip
+structure.txt
+ngrok-*.txt

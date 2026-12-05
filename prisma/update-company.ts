@@ -7,21 +7,20 @@ async function main() {
 
   try {
     // Update company settings with the new name and specific work times
-    const settings = await prisma.companySettings.upsert({
-      where: { id: 1 },
-      update: {
-        companyName: "شركة الاتحاد",
-        workStartTime: "08:00",
-        workEndTime: "16:00",
-        gracePeriodMinutes: 15
-      },
-      create: {
-        companyName: "شركة الاتحاد",
-        workStartTime: "08:00",
-        workEndTime: "16:00",
-        gracePeriodMinutes: 15
-      }
-    });
+    // (id is a cuid string — match the first row instead of a numeric id)
+    const data = {
+      companyName: "شركة الاتحاد",
+      workStartTime: "08:00",
+      workEndTime: "16:00",
+      gracePeriodMinutes: 15
+    };
+    const existing = await prisma.companySettings.findFirst();
+    const settings = existing
+      ? await prisma.companySettings.update({
+          where: { id: existing.id },
+          data,
+        })
+      : await prisma.companySettings.create({ data });
 
     console.log('✅ Company settings updated:', settings.companyName);
     console.log('⏰ Work Start:', settings.workStartTime);

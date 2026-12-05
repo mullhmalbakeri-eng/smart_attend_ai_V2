@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { Camera, X, CheckCircle, AlertCircle, ArrowRight, User, Smartphone, Calendar } from "lucide-react";
 import Link from "next/link";
-import { Camera, X, CheckCircle, AlertCircle, ArrowRight, User, Smartphone } from "lucide-react";
 import { z } from "zod";
+import { apiFetch } from '@/lib/fetcher';
 
 // Email validation schema
 const emailSchema = z.string().email("البريد الإلكتروني غير صالح").regex(
@@ -34,24 +35,27 @@ export default function EmployeeScanPage() {
   const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
-    // Get real user data from localStorage
-   const userData = localStorage.getItem('user');
-   const parsedUser = userData ? JSON.parse(userData) : null;
-   const userEmail = parsedUser?.email;
-   const userName = parsedUser?.name;
-
-if (userEmail && userName) {
-  setUserId(userEmail);
-  setEmployeeName(userName);
-} else {
-  // لا يوجد session — أعد للـ login
-  router.push('/login');
-}
+    // Get real user data from the server-verified session
+    const loadUser = async () => {
+      try {
+        const res = await apiFetch('/api/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          setUserId(data.user.email);
+          setEmployeeName(data.user.name);
+        } else {
+          router.push('/login');
+        }
+      } catch {
+        router.push('/login');
+      }
+    };
+    loadUser();
 
     // Load company name
     const loadCompanyName = async () => {
       try {
-        const response = await fetch('/api/company-settings');
+        const response = await apiFetch('/api/company-settings');
         if (response.ok) {
           const data = await response.json();
           if (data.settings?.companyName) {
@@ -174,7 +178,6 @@ if (userEmail && userName) {
 
           scanner.render(
             async (decodedText: string) => {
-              console.log('QR Code detected:', decodedText);
               setResult(decodedText);
               scanner.clear();
               handleVerify(decodedText);
@@ -201,17 +204,12 @@ if (userEmail && userName) {
 
   const handleVerify = async (token: string) => {
     try {
-      console.log('Verifying QR token:', token);
-      
-      const res = await fetch("/api/attendance/scan", {
+      const res = await apiFetch("/api/attendance/scan", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ 
-          token,
-          userId: userId
-        }),
+        body: JSON.stringify({ token }),
       });
       
       console.log('API Response status:', res.status);
@@ -287,6 +285,11 @@ if (userEmail && userName) {
     setShowSuccess(false);
   };
 
+  const handleLogout = async () => {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    router.push('/login');
+  };
+
   return (
     <div className={`min-h-screen bg-[#f8fafc] text-slate-900 ${isMobile ? 'pb-20' : 'p-6'}`} style={{ fontFamily: "Cairo, Tajawal, sans-serif" }} translate="no">
       {/* Header */}
@@ -303,13 +306,22 @@ if (userEmail && userName) {
               </div>
             </div>
             
-            <Link
-              href="/login"
-              className="flex items-center gap-2 px-3 py-2 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-all duration-200"
-            >
-              <ArrowRight className="w-4 h-4 text-red-600" />
-              <span className="text-red-600 text-sm">خروج</span>
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/dashboard/leaves"
+                className="flex items-center gap-2 px-3 py-2 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl transition-all duration-200"
+              >
+                <Calendar className="w-4 h-4 text-blue-600" />
+                <span className="text-blue-600 text-sm">الإجازات</span>
+              </Link>
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-2 px-3 py-2 bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl transition-all duration-200"
+              >
+                <ArrowRight className="w-4 h-4 text-red-600" />
+                <span className="text-red-600 text-sm">خروج</span>
+              </button>
+            </div>
           </div>
         </div>
       </header>

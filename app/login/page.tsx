@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Mail, Lock, Eye, EyeOff, AlertCircle, User, Shield } from "lucide-react";
 import { z } from "zod";
+import { apiFetch } from '@/lib/fetcher';
 
 // Validation schemas
 const loginSchema = z.object({
@@ -44,7 +45,7 @@ export default function LoginPage() {
       console.log("Login timeout - resetting loading state");
       setIsLoading(false);
       setError("انتهت مهلة الاتصال. يرجى المحاولة مرة أخرى.");
-    }, 5000);
+    }, 20000);
 
     try {
       // Validate form data - use safeParse to prevent console errors
@@ -61,9 +62,8 @@ export default function LoginPage() {
      const apiUrl = '/api/auth/login';
       
       console.log("API URL:", apiUrl);
-      console.log("Login Payload:", validatedData);
       
-      const response = await fetch(apiUrl, {
+      const response = await apiFetch(apiUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -77,18 +77,8 @@ export default function LoginPage() {
       console.log("Response status:", response.status);
 
       if (response.ok) {
-        // Store user data in localStorage
-        localStorage.setItem("user", JSON.stringify(data.user));
-        localStorage.setItem("userRole", data.user.role);
-        localStorage.setItem("userEmail", data.user.email);  // ← أضف هذا
-        localStorage.setItem("userName", data.user.name);    // ← أضف هذا
-        // DYNAMIC REDIRECT - force clean page load
-        console.log("Login successful, redirecting to dashboard...");
-      
-   
-
-// ثم في handleSubmit:
-      router.push('/dashboard');
+        // الكوكي الموقّعة (httpOnly) بيضبطها السيرفر تلقائياً — ما في داعي لـ localStorage
+        router.push('/dashboard');
       } else {
         // Silent handling - no console output
         setError(data.error || "فشل تسجيل الدخول");
@@ -215,7 +205,7 @@ export default function LoginPage() {
         {/* Copyright */}
         <div className="text-center mt-8">
           <p className="text-[#475569] text-xs">
-            © 2026 شركة الاتحاد - جميع الحقوق محفوظة
+            © {new Date().getFullYear()} جميع الحقوق محفوظة — mullhmalbakeri
           </p>
         </div>
       </div>
