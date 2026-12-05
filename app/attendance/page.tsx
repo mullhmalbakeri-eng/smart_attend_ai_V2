@@ -21,11 +21,10 @@ interface AttendanceEntry {
   type: "In" | "Out";
 }
 
-interface AttendancePageProps {
-  users: User[]; // قائمة المستخدمين من Dashboard
-}
+// الصفحات في App Router لا تأخذ props — القائمة تبقى فارغة كما كان وقت التشغيل
+const users: User[] = [];
 
-export default function AttendancePage({ users = [] }: AttendancePageProps) {
+export default function AttendancePage() {
   const { addToast } = useToast();
 
   // ================== STATE ==================
