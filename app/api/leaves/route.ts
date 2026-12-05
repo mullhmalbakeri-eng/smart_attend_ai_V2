@@ -10,6 +10,19 @@ async function getSession(request: NextRequest) {
   return verifySession(authToken);
 }
 
+function daysBetween(start: Date, end: Date): number {
+  return Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+}
+
+// مجموع أيام طلبات ANNUAL المعلّقة (PENDING) — تُخصم من الرصيد عند الطلب
+async function getPendingAnnualDays(employeeId: number): Promise<number> {
+  const pending = await prisma.leaveRequest.findMany({
+    where: { employeeId, type: 'ANNUAL', status: 'PENDING' },
+    select: { startDate: true, endDate: true },
+  });
+  return pending.reduce((sum, leave) => sum + daysBetween(leave.startDate, leave.endDate), 0);
+}
+
 // GET /api/leaves
 export async function GET(request: NextRequest) {
   try {
@@ -44,7 +57,15 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ leaves, annualLeaveBalance: employee.annualLeaveBalance });
+    const pendingAnnualDays = await getPendingAnnualDays(employee.id);
+    const availableAnnualLeave = Math.max(0, employee.annualLeaveBalance - pendingAnnualDays);
+
+    return NextResponse.json({
+      leaves,
+      annualLeaveBalance: employee.annualLeaveBalance,
+      pendingAnnualDays,
+      availableAnnualLeave,
+    });
   } catch (error) {
     console.error('GET /api/leaves error:', error);
     return NextResponse.json({ error: 'خطأ في جلب طلبات الإجازة' }, { status: 500 });
@@ -97,13 +118,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'يوجد طلب إجازة آخر متداخل مع هذه الفترة' }, { status: 409 });
     }
 
-    const requestedDays = Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    const requestedDays = daysBetween(start, end);
 
-    if (type === 'ANNUAL' && requestedDays > employee.annualLeaveBalance) {
-      return NextResponse.json(
-        { error: `رصيد الإجازات السنوية غير كافٍ (المتبقي: ${employee.annualLeaveBalance} يوم، المطلوب: ${requestedDays} يوم)` },
-        { status: 400 }
-      );
+    if (type === 'ANNUAL') {
+      const pendingAnnualDays = await getPendingAnnualDays(employee.id);
+      const available = Math.max(0, employee.annualLeaveBalance - pendingAnnualDays);
+      if (requestedDays > available) {
+        return NextResponse.json(
+          {
+            error: `رصيد الإجازات السنوية غير كافٍ (المتاح: ${available} يوم، المطلوب: ${requestedDays} يوم${
+              pendingAnnualDays > 0 ? `، محجوز مسبقاً لطلبات معلّقة: ${pendingAnnualDays} يوم` : ''
+            })`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const leave = await prisma.leaveRequest.create({

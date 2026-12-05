@@ -46,6 +46,7 @@ export default function LeavesPage() {
   const [role, setRole] = useState<string | null>(null);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [balance, setBalance] = useState<number | null>(null);
+  const [pendingDays, setPendingDays] = useState(0);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -76,7 +77,8 @@ export default function LeavesPage() {
       if (leavesRes.ok) {
         const data = await leavesRes.json();
         setLeaves(data.leaves);
-        setBalance(data.annualLeaveBalance);
+        setBalance(data.availableAnnualLeave ?? data.annualLeaveBalance);
+        setPendingDays(data.pendingAnnualDays ?? 0);
       }
     } catch (error) {
       console.error('Failed to load leaves:', error);
@@ -179,7 +181,10 @@ export default function LeavesPage() {
 
         {balance !== null && (
           <p className="text-sm text-slate-500 mb-4">
-            رصيدك من الإجازات السنوية: <span className="font-bold text-blue-600">{balance}</span> يوم
+            رصيدك المتاح من الإجازات السنوية: <span className="font-bold text-blue-600">{balance}</span> يوم
+            {pendingDays > 0 && (
+              <span className="text-amber-600"> ({pendingDays} يوم محجوز لطلبات معلّقة)</span>
+            )}
           </p>
         )}
 
