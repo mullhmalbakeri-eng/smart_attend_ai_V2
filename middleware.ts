@@ -20,6 +20,7 @@ const ADMIN_API_PREFIXES = [
   '/api/departments',
   '/api/employees',
   '/api/upload',
+  '/api/nabd',
 ];
 
 // مسارات شاشة العرض العامة التي يسمح لها توكن الشاشة (عرض فقط، GET فقط)

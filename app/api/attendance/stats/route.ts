@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
+import { formatDateKey } from "@/lib/nabd/exceptional-day";
 
 export async function GET() {
   try {
@@ -42,7 +43,13 @@ export async function GET() {
         .filter((record) => computeAttendanceStatus("IN", record.timestamp, settings) === "LATE")
         .map((record) => record.employeeId)
     );
-    const lateToday = lateIds.size;
+
+    // نبض: يوم استثنائي معتمد — التأخير مُعفى من العدّ (دون تعديل سجلات الحضور)
+    const todayKey = formatDateKey(today);
+    const dayFlag = await prisma.dayFlag.findUnique({ where: { date: todayKey } });
+    const lateExemptDay = dayFlag?.status === "APPROVED";
+    const lateExempt = lateExemptDay ? lateIds.size : 0;
+    const lateToday = lateExemptDay ? 0 : lateIds.size;
 
     const earlyLeaveIds = new Set(
       todayOuts
@@ -56,6 +63,8 @@ export async function GET() {
       presentToday,
       absentToday,
       lateToday,
+      lateExempt,
+      exceptionalDay: lateExemptDay,
       earlyLeaveToday,
       recentCheckIns: recentCheckIns.map((record) => ({
         id: record.id,

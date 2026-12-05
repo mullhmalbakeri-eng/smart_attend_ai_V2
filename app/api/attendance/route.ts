@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
+import { formatDateKey } from "@/lib/nabd/exceptional-day";
 
 export async function GET(request: NextRequest) {
   try {
@@ -42,9 +43,15 @@ export async function GET(request: NextRequest) {
 
     const settings = await getAttendanceSettings();
 
+    // نبض: يوم استثنائي معتمد — التأخير مُعفى من العدّ (دون تعديل سجلات الحضور الأصلية)
+    const dateKey = formatDateKey(targetDate);
+    const dayFlag = await prisma.dayFlag.findUnique({ where: { date: dateKey } });
+    const lateExemptDay = dayFlag?.status === 'APPROVED';
+
     const records = attendances.map(record => {
       // الحالة تُحسب بالمنطق الموحد (CompanySettings) وليس من الحالة المخزّنة
       const status = computeAttendanceStatus(record.type, record.timestamp, settings);
+      const exempt = lateExemptDay && status === 'LATE';
       return {
         id: record.id,
         employeeId: record.employeeId,
@@ -57,28 +64,39 @@ export async function GET(request: NextRequest) {
         timestamp: record.timestamp,
         type: record.type,
         status,
+        exempt,
         date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
         time: format(new Date(record.timestamp), 'HH:mm:ss', { locale: arEG }),
         formattedDate: format(new Date(record.timestamp), 'dd/MM/yyyy', { locale: arEG }),
         statusBadge: {
-          text: status === 'ON_TIME' ? 'في الوقت' : status === 'LATE' ? 'متأخر' : status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج',
+          text: exempt
+            ? 'تأخير مُعفى: يوم استثنائي'
+            : status === 'ON_TIME' ? 'في الوقت' : status === 'LATE' ? 'متأخر' : status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج',
           color: 'green', bgColor: '', textColor: '', borderColor: ''
         }
       };
     });
 
     const presentIds = new Set(records.filter(r => r.type === 'IN').map(r => r.employeeId));
+    const lateRecords = records.filter(r => r.status === 'LATE');
 
     const summary = {
       total: records.length,
       onTime: records.filter(r => r.status === 'ON_TIME').length,
-      late: records.filter(r => r.status === 'LATE').length,
+      late: lateRecords.filter(r => !r.exempt).length,
+      lateExempt: lateRecords.filter(r => r.exempt).length,
       earlyLeave: records.filter(r => r.status === 'EARLY_LEAVE').length,
       out: records.filter(r => r.type === 'OUT').length,
       absent: Math.max(0, totalEmployees - presentIds.size)
     };
 
-    return NextResponse.json({ records, summary });
+    return NextResponse.json({
+      records,
+      summary,
+      dayFlag: dayFlag
+        ? { date: dayFlag.date, status: dayFlag.status, lateRatio: dayFlag.lateRatio }
+        : null
+    });
 
   } catch (error) {
     console.error('Error fetching attendance:', error);

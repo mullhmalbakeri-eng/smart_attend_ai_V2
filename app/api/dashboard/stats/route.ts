@@ -1,5 +1,6 @@
 ﻿import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { formatDateKey } from "@/lib/nabd/exceptional-day";
 
 export async function GET() {
   try {
@@ -33,11 +34,18 @@ export async function GET() {
     const presentToday = presentTodayResult.length;
     const absentToday = Math.max(0, totalEmployees - presentToday);
 
+    // نبض: يوم استثنائي معتمد — التأخير مُعفى من العدّ
+    const todayKey = formatDateKey(today);
+    const dayFlag = await prisma.dayFlag.findUnique({ where: { date: todayKey } });
+    const lateExemptDay = dayFlag?.status === 'APPROVED';
+
     return NextResponse.json({
       totalEmployees,
       presentToday,
       absentToday,
-      lateToday,
+      lateToday: lateExemptDay ? 0 : lateToday,
+      lateExempt: lateExemptDay ? lateToday : 0,
+      exceptionalDay: lateExemptDay,
       activeDepartments,
       recentCheckIns: recentCheckIns.map(r => ({
         id: String(r.id),

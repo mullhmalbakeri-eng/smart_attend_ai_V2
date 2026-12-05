@@ -5,6 +5,7 @@ import { arEG } from "date-fns/locale";
 import { verifySession } from "@/lib/auth";
 import { verifyQRToken } from "@/lib/qr-engine";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
+import { runNabdForDate, formatDateKey } from "@/lib/nabd/exceptional-day";
 
 export async function POST(request: NextRequest) {
   try {
@@ -138,6 +139,14 @@ const attendanceType = !lastAttendance ? 'IN' : 'OUT';
         where: { id: dbToken.id },
         data: { isUsed: true }
       });
+    }
+
+    // نبض — فحص خفيف لليوم (يتخطى إن كان اليوم مفحوصاً مؤخراً)؛
+    // لا يقرّر شيئاً تلقائياً، يكتفي باقتراح ينتظر موافقة الأدمن.
+    try {
+      await runNabdForDate(formatDateKey(new Date()));
+    } catch (nabdError) {
+      console.error('Nabd check skipped:', nabdError);
     }
 
     return NextResponse.json({
