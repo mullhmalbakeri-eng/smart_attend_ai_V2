@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Users, UserCheck, ClipboardCheck, Plus, FileText, Activity, RefreshCw } from "lucide-react";
 import useSWR from 'swr';
 import NabdPulseCard from "./components/NabdPulseCard";
+import NabdRhythmCard from "./components/NabdRhythmCard";
 
 const fetcher = (url: string) => fetch(url).then(res => res.json());
 
@@ -157,6 +158,9 @@ export default function Dashboard() {
 
       {/* نبض الشركة — اقتراح يوم استثنائي (للأدمن) */}
       <NabdPulseCard />
+
+      {/* نبض — الطبقة الثانية: إيقاع الموظف الشخصي (للأدمن) */}
+      <NabdRhythmCard />
 
       {/* Quick Actions Section */}
       <div className="mt-10">
