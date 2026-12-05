@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
       time: format(new Date(record.timestamp), 'HH:mm:ss', { locale: arEG }),
       formattedDate: format(new Date(record.timestamp), 'dd/MM/yyyy', { locale: arEG }),
       statusBadge: {
-        text: record.status === 'ON_TIME' ? 'في الوقت' : record.status === 'LATE' ? 'متأخر' : 'خروج',
+        text: record.status === 'ON_TIME' ? 'في الوقت' : record.status === 'LATE' ? 'متأخر' : record.status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج',
         color: 'green', bgColor: '', textColor: '', borderColor: ''
       }
     }));
@@ -90,6 +90,18 @@ export async function POST(request: NextRequest) {
         { error: 'Employee ID and type are required' },
         { status: 400 }
       );
+    }
+
+    // لا يُكتب حضور لموظف غير موجود أو معطّل
+    const target = await prisma.employee.findUnique({
+      where: { id: parseInt(employeeId) },
+      select: { id: true, isActive: true },
+    });
+    if (!target) {
+      return NextResponse.json({ error: 'Employee not found' }, { status: 404 });
+    }
+    if (!target.isActive) {
+      return NextResponse.json({ error: 'هذا الحساب معطّل' }, { status: 403 });
     }
 
     const attendance = await prisma.attendance.create({

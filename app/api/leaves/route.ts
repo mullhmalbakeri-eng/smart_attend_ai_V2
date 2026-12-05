@@ -1,0 +1,141 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { verifySession } from '@/lib/auth';
+
+const VALID_TYPES = ['ANNUAL', 'SICK', 'EMERGENCY', 'UNPAID'];
+
+async function getSession(request: NextRequest) {
+  const authToken = request.cookies.get('auth-token')?.value;
+  if (!authToken) return null;
+  return verifySession(authToken);
+}
+
+// GET /api/leaves
+export async function GET(request: NextRequest) {
+  try {
+    const session = await getSession(request);
+    if (!session) {
+      return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+    }
+
+    const employee = await prisma.employee.findUnique({
+      where: { email: session.email },
+    });
+    if (!employee) {
+      return NextResponse.json({ error: 'المستخدم غير موجود' }, { status: 404 });
+    }
+    if (!employee.isActive) {
+      return NextResponse.json({ error: 'هذا الحساب معطّل' }, { status: 403 });
+    }
+
+    const statusFilter = request.nextUrl.searchParams.get('status');
+
+    const where =
+      employee.role === 'ADMIN'
+        ? statusFilter ? { status: statusFilter } : {}
+        : { employeeId: employee.id, ...(statusFilter ? { status: statusFilter } : {}) };
+
+    const leaves = await prisma.leaveRequest.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        employee: { select: { id: true, name: true, email: true } },
+        reviewedBy: { select: { id: true, name: true } },
+      },
+    });
+
+    return NextResponse.json({ leaves, annualLeaveBalance: employee.annualLeaveBalance });
+  } catch (error) {
+    console.error('GET /api/leaves error:', error);
+    return NextResponse.json({ error: 'خطأ في جلب طلبات الإجازة' }, { status: 500 });
+  }
+}
+
+// POST /api/leaves
+export async function POST(request: NextRequest) {
+  try {
+    const session = await getSession(request);
+    if (!session) {
+      return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+    }
+
+    const employee = await prisma.employee.findUnique({
+      where: { email: session.email },
+    });
+    if (!employee) {
+      return NextResponse.json({ error: 'المستخدم غير موجود' }, { status: 404 });
+    }
+    if (!employee.isActive) {
+      return NextResponse.json({ error: 'هذا الحساب معطّل' }, { status: 403 });
+    }
+
+    const { type, startDate, endDate, reason } = await request.json();
+
+    if (!VALID_TYPES.includes(type)) {
+      return NextResponse.json({ error: 'نوع الإجازة غير صحيح' }, { status: 400 });
+    }
+
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return NextResponse.json({ error: 'تاريخ غير صحيح' }, { status: 400 });
+    }
+    if (start > end) {
+      return NextResponse.json({ error: 'تاريخ البداية يجب أن يكون قبل تاريخ النهاية' }, { status: 400 });
+    }
+
+    const overlapping = await prisma.leaveRequest.findFirst({
+      where: {
+        employeeId: employee.id,
+        status: { in: ['PENDING', 'APPROVED'] },
+        startDate: { lte: end },
+        endDate: { gte: start },
+      },
+    });
+    if (overlapping) {
+      return NextResponse.json({ error: 'يوجد طلب إجازة آخر متداخل مع هذه الفترة' }, { status: 409 });
+    }
+
+    const requestedDays = Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+
+    if (type === 'ANNUAL' && requestedDays > employee.annualLeaveBalance) {
+      return NextResponse.json(
+        { error: `رصيد الإجازات السنوية غير كافٍ (المتبقي: ${employee.annualLeaveBalance} يوم، المطلوب: ${requestedDays} يوم)` },
+        { status: 400 }
+      );
+    }
+
+    const leave = await prisma.leaveRequest.create({
+      data: {
+        employeeId: employee.id,
+        type,
+        startDate: start,
+        endDate: end,
+        reason: reason || null,
+        status: 'PENDING',
+      },
+    });
+
+    const admins = await prisma.employee.findMany({
+      where: { role: 'ADMIN' },
+      select: { id: true },
+    });
+
+    if (admins.length > 0) {
+      await prisma.notification.createMany({
+        data: admins.map((admin) => ({
+          userId: admin.id,
+          type: 'LEAVE_REQUESTED',
+          message: `${employee.name} قدّم طلب إجازة جديد`,
+          link: '/dashboard/leaves',
+        })),
+      });
+    }
+
+    return NextResponse.json({ leave }, { status: 201 });
+  } catch (error) {
+    console.error('POST /api/leaves error:', error);
+    return NextResponse.json({ error: 'خطأ في تقديم طلب الإجازة' }, { status: 500 });
+  }
+}
