@@ -31,6 +31,12 @@ export default function DynamicScanner({ className = "" }: { className?: string 
   const [tokenError, setTokenError] = useState<string>('');
   const [mounted, setMounted] = useState(false);
 
+  // توكن شاشة العرض العامة (?screen=...) — يُرسل كـ header بدل جلسة أدمن
+  const getScreenToken = (): string | null => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('screen');
+  };
+
   // Prevent hydration issues
   useEffect(() => {
     setMounted(true);
@@ -40,8 +46,11 @@ export default function DynamicScanner({ className = "" }: { className?: string 
     setIsLoading(true);
     setTokenError('');
     try {
-      const response = await fetch('/api/attendance/generate-token');
-      
+      const screenToken = getScreenToken();
+      const response = await fetch('/api/attendance/generate-token', {
+        headers: screenToken ? { 'x-screen-token': screenToken } : undefined,
+      });
+
       if (response.ok) {
         const data = await response.json();
         if (data.token) {
@@ -49,6 +58,8 @@ export default function DynamicScanner({ className = "" }: { className?: string 
         } else {
           setTokenError('No token received');
         }
+      } else if (response.status === 401 || response.status === 403) {
+        setTokenError('انتهت صلاحية رابط الشاشة — أعد توليد الرابط من الإعدادات');
       } else {
         setTokenError('Failed to generate token');
       }
@@ -62,7 +73,10 @@ export default function DynamicScanner({ className = "" }: { className?: string 
 
   const fetchStats = useCallback(async () => {
     try {
-      const response = await fetch('/api/dashboard/stats');
+      const screenToken = getScreenToken();
+      const response = await fetch('/api/dashboard/stats', {
+        headers: screenToken ? { 'x-screen-token': screenToken } : undefined,
+      });
       if (response.ok) {
         const data = await response.json();
         setStats({

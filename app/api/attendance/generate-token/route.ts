@@ -2,15 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateQRToken, generateLiveMonitorToken } from "@/lib/qr-engine";
 import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/auth";
+import { verifyScreenToken } from "@/lib/screen-token";
 
 async function getSession(request: NextRequest) {
   const token = request.cookies.get('auth-token')?.value;
   return token ? verifySession(token) : null;
 }
 
-// GET endpoint for live monitor screen — للإدارة فقط
+// GET endpoint for live monitor screen — للإدارة أو بتوكن شاشة العرض (عرض فقط)
 export async function GET(request: NextRequest) {
   try {
+    // شاشة العرض العامة: توكن مخصص طويل الأجل بدل جلسة أدمن تنتهي كل 24 ساعة
+    const screenToken = request.headers.get('x-screen-token');
+    if (await verifyScreenToken(screenToken)) {
+      const token = generateLiveMonitorToken();
+      return NextResponse.json(
+        { success: true, token },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const session = await getSession(request);
     if (!session) {
       return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
@@ -20,7 +31,10 @@ export async function GET(request: NextRequest) {
     }
 
     const token = generateLiveMonitorToken();
-    return NextResponse.json({ success: true, token });
+    return NextResponse.json(
+      { success: true, token },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     return NextResponse.json({ error: 'Failed to generate token' }, { status: 500 });
   }

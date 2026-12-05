@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySession } from '@/lib/auth';
+import { verifyScreenToken } from '@/lib/screen-token';
 
 const ADMIN_ONLY_DASHBOARD_PATHS = [
   '/dashboard/users',
@@ -20,6 +21,12 @@ const ADMIN_API_PREFIXES = [
   '/api/employees',
   '/api/upload',
 ];
+
+// مسارات شاشة العرض العامة التي يسمح لها توكن الشاشة (عرض فقط، GET فقط)
+const DISPLAY_SCREEN_API_PATHS = new Set([
+  '/api/attendance/generate-token',
+  '/api/dashboard/stats',
+]);
 
 function isAdmin(session: { role?: string } | null): boolean {
   return session?.role?.toUpperCase() === 'ADMIN';
@@ -42,6 +49,15 @@ export async function middleware(request: NextRequest) {
     }
 
     if (!session) {
+      // شاشة العرض العامة: توكن مخصص طويل الأجل (عرض فقط) بدل جلسة أدمن
+      const screenToken = request.headers.get('x-screen-token');
+      if (
+        request.method === 'GET' &&
+        DISPLAY_SCREEN_API_PATHS.has(pathname) &&
+        (await verifyScreenToken(screenToken))
+      ) {
+        return NextResponse.next();
+      }
       return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
     }
 

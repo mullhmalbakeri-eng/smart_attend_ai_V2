@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { AnimatePresence } from "framer-motion";
-import { Building, Clock, AlertTriangle, Save, ArrowLeft } from "lucide-react";
+import { Building, Clock, AlertTriangle, Save, ArrowLeft, Monitor, Copy } from "lucide-react";
 
 interface CompanySettings {
   companyName: string;
@@ -27,6 +27,9 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [screenUrl, setScreenUrl] = useState('');
+  const [generatingScreen, setGeneratingScreen] = useState(false);
+  const [screenMessage, setScreenMessage] = useState('');
 
   useEffect(() => {
     const loadUser = async () => {
@@ -169,6 +172,34 @@ export default function SettingsPage() {
     }
   };
 
+  // توليد رابط شاشة العرض العامة (توكن عرض فقط صالح 90 يوماً)
+  const generateScreenLink = async () => {
+    setGeneratingScreen(true);
+    setScreenMessage('');
+    try {
+      const res = await fetch('/api/attendance/screen-token', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        setScreenMessage(data.error || 'فشل توليد الرابط');
+        return;
+      }
+      setScreenUrl(data.url);
+    } catch {
+      setScreenMessage('خطأ في الاتصال بالخادم');
+    } finally {
+      setGeneratingScreen(false);
+    }
+  };
+
+  const copyScreenLink = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${screenUrl}`);
+      setScreenMessage('تم نسخ الرابط — افتحه على شاشة العرض');
+    } catch {
+      setScreenMessage('تعذر النسخ — انسخ الرابط يدوياً');
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center">
@@ -304,6 +335,53 @@ export default function SettingsPage() {
                   />
                 </div>
               </div>
+            </div>
+
+            {/* Public display screen link */}
+            <div>
+              <div className="flex items-center gap-3 mb-6">
+                <Monitor className="w-6 h-6 text-blue-600" />
+                <h2 className="text-xl font-bold text-[#1e293b]">شاشة العرض العامة</h2>
+              </div>
+
+              <p className="text-sm text-slate-600 mb-4">
+                يولّد رابطاً بتوكن <strong>عرض فقط</strong> صالح 90 يوماً — افتحه على شاشة العرض مرة واحدة
+                بدل جلسة أدمن تنتهي كل 24 ساعة.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={generateScreenLink}
+                  disabled={generatingScreen}
+                  className="flex items-center gap-2 px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+                >
+                  <Monitor className="w-4 h-4" />
+                  {generatingScreen ? 'جاري التوليد...' : 'توليد رابط شاشة العرض'}
+                </button>
+
+                {screenUrl && (
+                  <>
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${typeof window !== 'undefined' ? window.location.origin : ''}${screenUrl}`}
+                      className="flex-1 min-w-[280px] px-4 py-2 border border-slate-200 rounded-lg bg-slate-50 text-sm text-slate-600"
+                      onFocus={(e) => e.target.select()}
+                    />
+                    <button
+                      onClick={copyScreenLink}
+                      className="flex items-center gap-2 px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors"
+                    >
+                      <Copy className="w-4 h-4" />
+                      نسخ
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {screenMessage && (
+                <p className="text-sm text-slate-500 mt-3">{screenMessage}</p>
+              )}
             </div>
 
             {/* Warning */}
