@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateQRToken } from "@/lib/qr-engine";
+import { generateQRToken, generateLiveMonitorToken } from "@/lib/qr-engine";
 import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/auth";
-import jwt from 'jsonwebtoken';
-
-const QR_SECRET = process.env.QR_SECRET || 'smart-attend-qr-secret-2026-strong-key';
 
 async function getSession(request: NextRequest) {
   const token = request.cookies.get('auth-token')?.value;
@@ -22,12 +19,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'غير مصرح لك بهذا الإجراء' }, { status: 403 });
     }
 
-    const now = Math.floor(Date.now() / 1000);
-    const token = jwt.sign(
-      { screen: 'live-monitor', iat: now, exp: now + 30 },
-      QR_SECRET,
-      { algorithm: 'HS256' }
-    );
+    const token = generateLiveMonitorToken();
     return NextResponse.json({ success: true, token });
   } catch (error) {
     return NextResponse.json({ error: 'Failed to generate token' }, { status: 500 });

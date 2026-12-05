@@ -1,13 +1,24 @@
 import jwt from 'jsonwebtoken';
 import { prisma } from './prisma';
 
-// Strong secret key for QR token signing
-const QR_SECRET = process.env.QR_SECRET || 'smart-attend-qr-secret-2026-strong-key';
+// Strong secret key for QR token signing — إلزامي، بلا قيمة افتراضية
+const secretValue = process.env.QR_SECRET;
+if (!secretValue) {
+  throw new Error(
+    "QR_SECRET is not set. Add it to .env (copy .env.example) before starting the app."
+  );
+}
+export const QR_SECRET = secretValue;
 
 export interface QRTokenPayload {
   uid: string; // Shortened from userId
   iat?: number;
   exp?: number;
+}
+
+// ما يُوقَّع على شاشة العرض العامة لا يحمل uid
+export interface QRSignedPayload extends QRTokenPayload {
+  screen?: string;
 }
 
 /**
@@ -55,17 +66,30 @@ export async function generateQRToken(employeeId: number): Promise<string> {
  * @param token JWT token string
  * @returns Decoded payload or null if invalid
  */
-export function verifyQRToken(token: string): QRTokenPayload | null {
+export function verifyQRToken(token: string): QRSignedPayload | null {
   try {
     const decoded = jwt.verify(token, QR_SECRET, {
       algorithms: ['HS256']
-    }) as QRTokenPayload;
+    }) as QRSignedPayload;
     
     return decoded;
   } catch (error) {
     console.error('QR Token verification failed:', error);
     return null;
   }
+}
+
+/**
+ * Sign a short-lived token for the public live-monitor display screen
+ * @returns JWT token string (30 seconds)
+ */
+export function generateLiveMonitorToken(): string {
+  const now = Math.floor(Date.now() / 1000);
+  return jwt.sign(
+    { screen: 'live-monitor', iat: now, exp: now + 30 },
+    QR_SECRET,
+    { algorithm: 'HS256' }
+  );
 }
 
 /**

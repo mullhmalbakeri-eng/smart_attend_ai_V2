@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
-import jwt from "jsonwebtoken";
 import { verifySession } from "@/lib/auth";
-
-const QR_SECRET = process.env.QR_SECRET || 'smart-attend-qr-secret-2026-strong-key';
+import { verifyQRToken } from "@/lib/qr-engine";
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,16 +20,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Token is required" }, { status: 400 });
     }
 
-    // تحقق من الـ token JWT
-    let decoded: any;
-    try {
-      decoded = jwt.verify(token, QR_SECRET, { algorithms: ['HS256'] });
-    } catch (error) {
+    // تحقق من الـ token JWT (يتضمن التحقق من الانتهاء)
+    const decoded = verifyQRToken(token);
+    if (!decoded) {
       return NextResponse.json({ error: "QR منتهي الصلاحية أو غير صالح" }, { status: 401 });
-    }
-
-    if (decoded?.exp && decoded.exp < Date.now() / 1000) {
-      return NextResponse.json({ error: "QR منتهي الصلاحية" }, { status: 401 });
     }
 
     // تحقق إذا كان token من الشاشة العامة (live-monitor)
