@@ -18,6 +18,7 @@ import {
   AlertCircle,
   Loader2
 } from 'lucide-react';
+import { apiFetch } from '@/lib/fetcher';
 
 interface Employee {
   id: number;
@@ -74,7 +75,7 @@ export default function EmployeeDirectory() {
   const fetchEmployees = async () => {
     try {
       setLoading(true);
-      const response = await fetch('/api/employees');
+      const response = await apiFetch('/api/employees');
       const data = await response.json();
       setEmployees(data);
       setFilteredEmployees(data);
@@ -87,7 +88,7 @@ export default function EmployeeDirectory() {
 
   const fetchDepartments = async () => {
     try {
-      const response = await fetch('/api/departments');
+      const response = await apiFetch('/api/departments');
       const data = await response.json();
       setDepartments(data);
     } catch (error) {

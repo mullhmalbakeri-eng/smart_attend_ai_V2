@@ -20,6 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { apiFetch } from '@/lib/fetcher';
 
 interface Department {
   id: number;
@@ -41,7 +42,7 @@ export default function DepartmentsPage() {
 
   const fetchDepartments = async () => {
     try {
-      const res = await fetch("/api/departments");
+      const res = await apiFetch("/api/departments");
       const data = await res.json();
       setDepartments(data);
     } catch (error) {
@@ -57,7 +58,7 @@ export default function DepartmentsPage() {
       const url = editingDept ? `/api/departments/${editingDept.id}` : "/api/departments";
       const method = editingDept ? "PUT" : "POST";
       
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
@@ -85,7 +86,7 @@ export default function DepartmentsPage() {
     if (!confirm("هل أنت متأكد من حذف هذا القسم؟")) return;
     
     try {
-      const res = await fetch(`/api/departments/${id}`, { method: "DELETE" });
+      const res = await apiFetch(`/api/departments/${id}`, { method: "DELETE" });
       if (res.ok) {
         addToast({ title: "نجاح", description: "تم حذف القسم بنجاح", type: "success" });
         fetchDepartments();

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Building2, UserCog, Users, Plus, Loader2, X, Edit3, Trash2 } from "lucide-react";
+import { apiFetch } from '@/lib/fetcher';
 
 interface Department {
   id: string;
@@ -21,7 +22,7 @@ export default function DepartmentsTable() {
   const [isEditMode, setIsEditMode] = useState(false);
 
   useEffect(() => {
-    fetch("/api/departments")
+    apiFetch("/api/departments")
       .then((res) => res.json())
       .then((data) => {
         setDepartments(data);
@@ -35,7 +36,7 @@ export default function DepartmentsTable() {
     }
 
     try {
-      const response = await fetch("/api/departments", {
+      const response = await apiFetch("/api/departments", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -67,7 +68,7 @@ export default function DepartmentsTable() {
     }
 
     try {
-      const response = await fetch(`/api/departments/${editingDepartment.id}`, {
+      const response = await apiFetch(`/api/departments/${editingDepartment.id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -96,7 +97,7 @@ export default function DepartmentsTable() {
     }
 
     try {
-      const response = await fetch(`/api/departments/${dept.id}`, {
+      const response = await apiFetch(`/api/departments/${dept.id}`, {
         method: "DELETE",
       });
 

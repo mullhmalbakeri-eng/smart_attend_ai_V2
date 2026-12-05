@@ -4,38 +4,38 @@ import { prisma } from '@/lib/prisma';
 export async function POST(request: Request) {
   try {
     const { email } = await request.json();
-    
-    console.log('Password reset requested for email:', email.toLowerCase());
 
-    // Check if user exists
-    const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
-      select: {
-        id: true,
-        name: true,
-        email: true
-      }
-    });
-
-    if (!user) {
-      // Don't reveal if user exists for security
-      return NextResponse.json({ 
-        message: 'إذا كان البريد الإلكتروني مسجلاً، ستصلك رسالة قريباً' 
-      });
+    if (typeof email !== 'string' || !email.trim()) {
+      return NextResponse.json(
+        { message: 'البريد الإلكتروني مطلوب' },
+        { status: 400 }
+      );
     }
 
-    // TODO: Implement actual email sending logic here
-    // For now, just return success message
-    console.log('Password reset email would be sent to:', user.email);
+    const normalizedEmail = email.toLowerCase().trim();
 
-    return NextResponse.json({ 
-      message: 'تم إرسال رابط إعادة التعيين إلى بريدك الإلكتروني' 
+    const employee = await prisma.employee.findUnique({
+      where: { email: normalizedEmail },
+      select: { id: true, name: true, email: true },
+    });
+
+    if (employee) {
+      // TODO: Implement actual email sending logic here (generate reset token, store it with expiry, send email)
+      console.log('Password reset would be sent to:', employee.email);
+    } else {
+      console.log('Password reset requested for unknown email:', normalizedEmail);
+    }
+
+    // نفس الرسالة دايماً — بدون كشف وجود البريد من عدمه
+    return NextResponse.json({
+      message: 'إذا كان البريد الإلكتروني مسجلاً، ستصلك رسالة قريباً',
     });
 
   } catch (error) {
     console.error('Forgot Password API Error:', error);
-    return NextResponse.json({ 
-      message: 'حدث خطأ في الخادم. يرجى المحاولة مرة أخرى' 
-    }, { status: 500 });
+    return NextResponse.json(
+      { message: 'حدث خطأ في الخادم. يرجى المحاولة مرة أخرى' },
+      { status: 500 }
+    );
   }
 }

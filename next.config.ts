@@ -13,7 +13,9 @@ const nextConfig: NextConfig = {
     '172.16.0.2',
     '192.168.91.1',
     '192.168.249.1',
-    'tanna-uncalculating-decisively.ngrok-free.dev',
+    '*.ngrok-free.dev',
+    '*.ngrok-free.app',
+    '*.trycloudflare.com',
   ],
   async headers() {
     return [

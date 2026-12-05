@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { useToast } from "@/components/ui/toast";
+import { apiFetch } from "@/lib/fetcher";
 
 interface QRScannerProps {
   onScanSuccess?: (result: string) => void;
@@ -89,7 +90,7 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
         // Validate if this is a system-generated UUID
         if (validateSystemQR(decodedText)) {
           // Valid system UUID - look up user
-          fetch('/api/users/lookup', {
+          apiFetch('/api/users/lookup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ uuid: decodedText.trim() })

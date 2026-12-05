@@ -29,21 +29,28 @@ export default function SettingsPage() {
   const [userRole, setUserRole] = useState<string | null>(null);
 
   useEffect(() => {
-    // Check user role
-    const userData = localStorage.getItem('user');
-    if (userData) {
-      const user = JSON.parse(userData);
-      setUserRole(user.role);
-      
-      // Redirect non-admin users
-      if (user.role !== 'ADMIN') {
-        router.push('/dashboard');
+    const loadUser = async () => {
+      try {
+        const res = await fetch('/api/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          setUserRole(data.user.role);
+
+          // Redirect non-admin users
+          if (data.user.role !== 'ADMIN') {
+            router.push('/dashboard');
+            return;
+          }
+        } else {
+          router.push('/login');
+          return;
+        }
+      } catch {
+        router.push('/login');
         return;
       }
-    } else {
-      router.push('/login');
-      return;
-    }
+    };
+    loadUser();
 
     fetchSettings();
   }, [router]);

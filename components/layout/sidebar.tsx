@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+import { useState, useEffect, useRef } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { 
   Users, 
@@ -9,10 +9,21 @@ import {
   Settings, 
   LogOut, 
   LayoutDashboard,
-  UserCheck
+  UserCheck,
+  Calendar,
+  ScanLine,
+  Bell
 } from 'lucide-react';
+import { apiFetch } from '@/lib/fetcher';
 
 const menuItems = [
+  {
+    name: 'مسح الباركود',
+    description: 'تسجيل الحضور بالكاميرا',
+    href: '/dashboard/scan',
+    icon: ScanLine,
+    adminOnly: false
+  },
   {
     name: 'لوحة التحكم',
     description: 'نظرة عامة على النظام',
@@ -32,13 +43,20 @@ const menuItems = [
     description: 'مراقبة الحضور بشكل مباشر',
     href: '/dashboard/live-monitor',
     icon: UserCheck,
-    adminOnly: false
+    adminOnly: true
   },
   {
     name: 'التقارير',
     description: 'عرض التقارير والإحصائيات',
     href: '/dashboard/reports',
     icon: FileText,
+    adminOnly: true
+  },
+  {
+    name: 'الإجازات',
+    description: 'إدارة طلبات الإجازة',
+    href: '/dashboard/leaves',
+    icon: Calendar,
     adminOnly: false
   },
   {
@@ -50,6 +68,15 @@ const menuItems = [
   }
 ];
 
+interface Notification {
+  id: number;
+  type: string;
+  message: string;
+  link: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
 interface SidebarProps {
   isOpen: boolean;
   onToggle: () => void;
@@ -57,25 +84,105 @@ interface SidebarProps {
 
 export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const prevUnreadCount = useRef(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-    const userData = localStorage.getItem('user');
-    const storedRole = localStorage.getItem('userRole');
-    if (userData) {
+    const loadUser = async () => {
       try {
-        const user = JSON.parse(userData);
-        setUserRole(user?.role || storedRole);
+        const res = await apiFetch('/api/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          setUserRole(data.user.role);
+          setUserName(data.user.name);
+          setUserEmail(data.user.email);
+        }
       } catch (error) {
-        console.error('Failed to parse user data:', error);
-        setUserRole(storedRole);
+        console.error('Failed to load user data:', error);
+      } finally {
+        setMounted(true);
       }
-    } else {
-      setUserRole(storedRole);
-    }
+    };
+    loadUser();
   }, []);
+
+  useEffect(() => {
+    audioRef.current = new Audio('/mixkit-correct-answer-tone-2870.wav');
+
+    const unlockAudio = () => {
+      audioRef.current?.play().then(() => {
+        audioRef.current?.pause();
+        if (audioRef.current) audioRef.current.currentTime = 0;
+      }).catch(() => {});
+      document.removeEventListener('click', unlockAudio);
+    };
+
+    document.addEventListener('click', unlockAudio);
+    return () => document.removeEventListener('click', unlockAudio);
+  }, []);
+
+  useEffect(() => {
+    const fetchNotifications = async (isFirstLoad = false) => {
+      try {
+        const res = await apiFetch('/api/notifications');
+        if (res.ok) {
+          const data = await res.json();
+          setNotifications(data.notifications);
+
+          if (!isFirstLoad && data.unreadCount > prevUnreadCount.current) {
+            audioRef.current?.play().catch(() => {});
+          }
+
+          setUnreadCount(data.unreadCount);
+          prevUnreadCount.current = data.unreadCount;
+        }
+      } catch (error) {
+        console.error('Failed to load notifications:', error);
+      }
+    };
+
+    fetchNotifications(true);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchNotifications();
+      }
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const markAsRead = async (id: number) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    await apiFetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+  };
+
+  const markAllAsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadCount(0);
+    await apiFetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAll: true }),
+    });
+  };
+
+  const handleLogout = async () => {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    router.push('/login');
+  };
 
   // Static placeholder to prevent React freeze on mobile
   if (!mounted) {
@@ -95,6 +202,7 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
       {/* Single Sidebar - Right Side with ODOO Deep Navy */}
       <aside className={`
         fixed top-0 right-0 h-full w-72 bg-[#1e293b] z-50
+        flex flex-col
         transform transition-transform duration-300 ease-in-out
         ${isOpen ? 'translate-x-0' : 'translate-x-full'}
         lg:translate-x-0
@@ -102,16 +210,76 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
       `}>
         
         {/* Sidebar Header */}
-        <div className="p-6 border-b border-slate-700">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center">
-              <LayoutDashboard className="w-6 h-6 text-white" />
+        <div className="p-6 border-b border-slate-700 relative">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center bg-white">
+                <img src="/logo.png" alt="شعار الشركة" className="w-full h-full object-cover" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-white">شركة الاتحاد</h2>
+                <p className="text-sm text-slate-400">Smart Attend AI</p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-white">شركة الاتحاد</h2>
-              <p className="text-sm text-slate-400">Smart Attend AI</p>
-            </div>
+
+            <button
+              onClick={() => setNotifOpen(!notifOpen)}
+              className="relative p-2 text-slate-300 hover:bg-slate-700 hover:text-white rounded-lg transition-colors"
+            >
+              <Bell className="w-5 h-5" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
           </div>
+
+          {/* Notifications Dropdown */}
+          {notifOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setNotifOpen(false)} />
+              <div className="absolute top-full right-6 mt-2 w-80 bg-white rounded-xl shadow-xl border border-slate-200 z-50 max-h-96 overflow-hidden flex flex-col" dir="rtl">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+                  <h3 className="font-bold text-slate-800">الإشعارات</h3>
+                  {unreadCount > 0 && (
+                    <button onClick={markAllAsRead} className="text-xs text-blue-600 hover:underline">
+                      تعليم الكل كمقروء
+                    </button>
+                  )}
+                </div>
+                <div className="overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <p className="text-center text-slate-400 text-sm py-8">لا توجد إشعارات</p>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        onClick={() => {
+                          markAsRead(n.id);
+                          setNotifOpen(false);
+                          if (n.link) router.push(n.link);
+                        }}
+                        className={`w-full text-right px-4 py-3 border-b border-slate-50 hover:bg-slate-50 transition-colors ${
+                          !n.read ? 'bg-blue-50/50' : ''
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          {!n.read && <span className="w-2 h-2 mt-1.5 bg-blue-500 rounded-full flex-shrink-0" />}
+                          <div className={n.read ? 'mr-4' : ''}>
+                            <p className="text-sm text-slate-700">{n.message}</p>
+                            <p className="text-xs text-slate-400 mt-1">
+                              {new Date(n.createdAt).toLocaleString('ar-EG')}
+                            </p>
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Navigation Menu */}
@@ -167,20 +335,25 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
         <div className="p-4 border-t border-slate-700">
           <div className="flex items-center gap-3 px-4 py-3">
             <div className="w-8 h-8 bg-slate-600 rounded-full flex items-center justify-center">
-              <span className="text-sm font-medium text-white">A</span>
+              <span className="text-sm font-medium text-white">
+                {userName?.charAt(0) || '?'}
+              </span>
             </div>
             <div className="flex-1">
-              <p className="text-sm font-medium text-white">مدير النظام</p>
-              <p className="text-xs text-slate-400">admin@etihad.com</p>
+              <p className="text-sm font-medium text-white">{userName || '...'}</p>
+              <p className="text-xs text-slate-400">{userEmail || ''}</p>
             </div>
           </div>
-          <Link
-            href="/login"
-            className="flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:bg-slate-700 hover:text-white transition-all duration-200"
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-slate-400 hover:bg-slate-700 hover:text-white transition-all duration-200"
           >
             <LogOut className="w-5 h-5" />
             <span>تسجيل الخروج</span>
-          </Link>
+          </button>
+          <p className="text-center text-[11px] text-slate-500 mt-3">
+            © {new Date().getFullYear()} جميع الحقوق محفوظة — mullhmalbakeri
+          </p>
         </div>
       </aside>
     </>

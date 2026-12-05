@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Sidebar from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
+import { apiFetch } from "@/lib/fetcher";
 
 export default function DashboardLayout({
   children,
@@ -17,25 +18,28 @@ export default function DashboardLayout({
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
-    const userData = localStorage.getItem("user");
-    const storedRole = localStorage.getItem("userRole");
-    if (!userData) {
-      setUserRole(storedRole);
-      return;
-    }
-    try {
-      const user = JSON.parse(userData);
-      setUserRole(user?.role || storedRole);
-    } catch {
-      setUserRole(storedRole);
-    }
-  }, []);
+    const loadUser = async () => {
+      try {
+        const res = await apiFetch('/api/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          setUserRole(data.user.role);
+        } else {
+          router.push('/login');
+        }
+      } catch {
+        router.push('/login');
+      } finally {
+        setMounted(true);
+      }
+    };
+    loadUser();
+  }, [router]);
 
   useEffect(() => {
     if (!mounted) return;
     if (userRole && userRole.toUpperCase() !== "ADMIN") {
-      if (pathname !== '/dashboard/scan') {
+      if (pathname !== '/dashboard/scan' && pathname !== '/dashboard/leaves') {
         router.push('/dashboard/scan');
       }
     }
