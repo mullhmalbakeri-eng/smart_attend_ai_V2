@@ -46,6 +46,7 @@ __pycache__/
 next-env.d.ts
 
 # databases & local binaries / outputs
+*.db
 prisma/dev.db
 *.exe
 *.zip
