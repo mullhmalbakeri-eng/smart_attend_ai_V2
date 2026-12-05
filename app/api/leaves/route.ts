@@ -60,12 +60,15 @@ export async function GET(request: NextRequest) {
     const pendingAnnualDays = await getPendingAnnualDays(employee.id);
     const availableAnnualLeave = Math.max(0, employee.annualLeaveBalance - pendingAnnualDays);
 
-    return NextResponse.json({
-      leaves,
-      annualLeaveBalance: employee.annualLeaveBalance,
-      pendingAnnualDays,
-      availableAnnualLeave,
-    });
+    return NextResponse.json(
+      {
+        leaves,
+        annualLeaveBalance: employee.annualLeaveBalance,
+        pendingAnnualDays,
+        availableAnnualLeave,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     console.error('GET /api/leaves error:', error);
     return NextResponse.json({ error: 'خطأ في جلب طلبات الإجازة' }, { status: 500 });
@@ -162,7 +165,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    return NextResponse.json({ leave }, { status: 201 });
+    return NextResponse.json(
+      { leave },
+      { status: 201, headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     console.error('POST /api/leaves error:', error);
     return NextResponse.json({ error: 'خطأ في تقديم طلب الإجازة' }, { status: 500 });

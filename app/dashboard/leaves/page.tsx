@@ -90,13 +90,35 @@ export default function LeavesPage() {
   useEffect(() => {
     loadData();
 
-    const interval = setInterval(() => {
+    // polling كل 30 ثانية، ويُوقف تماماً عندما يكون التبويب مخفياً
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const startPolling = () => {
+      if (interval === null) {
+        interval = setInterval(() => loadData(true), 30000);
+      }
+    };
+    const stopPolling = () => {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         loadData(true);
+        startPolling();
+      } else {
+        stopPolling();
       }
-    }, 4000);
+    };
 
-    return () => clearInterval(interval);
+    if (document.visibilityState === 'visible') startPolling();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [loadData]);
 
   const handleSubmit = async (e: React.FormEvent) => {

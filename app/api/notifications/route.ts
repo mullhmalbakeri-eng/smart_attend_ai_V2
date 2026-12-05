@@ -36,7 +36,10 @@ export async function GET(request: NextRequest) {
         : { userId: employee.id, read: false },
     });
 
-    return NextResponse.json({ notifications, unreadCount });
+    return NextResponse.json(
+      { notifications, unreadCount },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     console.error('GET /api/notifications error:', error);
     return NextResponse.json({ error: 'خطأ في جلب الإشعارات' }, { status: 500 });
@@ -74,7 +77,10 @@ export async function PATCH(request: NextRequest) {
       });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json(
+      { success: true },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     console.error('PATCH /api/notifications error:', error);
     return NextResponse.json({ error: 'خطأ في تحديث الإشعارات' }, { status: 500 });

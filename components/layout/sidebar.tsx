@@ -150,13 +150,36 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
     };
 
     fetchNotifications(true);
-    const interval = setInterval(() => {
+
+    // polling كل 30 ثانية، ويُوقف تماماً عندما يكون التبويب مخفياً
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const startPolling = () => {
+      if (interval === null) {
+        interval = setInterval(() => fetchNotifications(), 30000);
+      }
+    };
+    const stopPolling = () => {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         fetchNotifications();
+        startPolling();
+      } else {
+        stopPolling();
       }
-    }, 5000);
+    };
 
-    return () => clearInterval(interval);
+    if (document.visibilityState === 'visible') startPolling();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   const markAsRead = async (id: number) => {
