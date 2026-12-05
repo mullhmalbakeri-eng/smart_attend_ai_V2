@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
+import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 
 export async function GET(request: NextRequest) {
   try {
@@ -38,26 +39,32 @@ export async function GET(request: NextRequest) {
       prisma.employee.count()
     ]);
 
-    const records = attendances.map(record => ({
-      id: record.id,
-      employeeId: record.employeeId,
-      user: {
-        id: record.employee.id,
-        name: record.employee.name,
-        email: record.employee.email,
-        department: record.employee.department
-      },
-      timestamp: record.timestamp,
-      type: record.type,
-      status: record.status,
-      date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
-      time: format(new Date(record.timestamp), 'HH:mm:ss', { locale: arEG }),
-      formattedDate: format(new Date(record.timestamp), 'dd/MM/yyyy', { locale: arEG }),
-      statusBadge: {
-        text: record.status === 'ON_TIME' ? 'في الوقت' : record.status === 'LATE' ? 'متأخر' : record.status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج',
-        color: 'green', bgColor: '', textColor: '', borderColor: ''
-      }
-    }));
+    const settings = await getAttendanceSettings();
+
+    const records = attendances.map(record => {
+      // الحالة تُحسب بالمنطق الموحد (CompanySettings) وليس من الحالة المخزّنة
+      const status = computeAttendanceStatus(record.type, record.timestamp, settings);
+      return {
+        id: record.id,
+        employeeId: record.employeeId,
+        user: {
+          id: record.employee.id,
+          name: record.employee.name,
+          email: record.employee.email,
+          department: record.employee.department
+        },
+        timestamp: record.timestamp,
+        type: record.type,
+        status,
+        date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
+        time: format(new Date(record.timestamp), 'HH:mm:ss', { locale: arEG }),
+        formattedDate: format(new Date(record.timestamp), 'dd/MM/yyyy', { locale: arEG }),
+        statusBadge: {
+          text: status === 'ON_TIME' ? 'في الوقت' : status === 'LATE' ? 'متأخر' : status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج',
+          color: 'green', bgColor: '', textColor: '', borderColor: ''
+        }
+      };
+    });
 
     const presentIds = new Set(records.filter(r => r.type === 'IN').map(r => r.employeeId));
 
@@ -65,6 +72,7 @@ export async function GET(request: NextRequest) {
       total: records.length,
       onTime: records.filter(r => r.status === 'ON_TIME').length,
       late: records.filter(r => r.status === 'LATE').length,
+      earlyLeave: records.filter(r => r.status === 'EARLY_LEAVE').length,
       out: records.filter(r => r.type === 'OUT').length,
       absent: Math.max(0, totalEmployees - presentIds.size)
     };

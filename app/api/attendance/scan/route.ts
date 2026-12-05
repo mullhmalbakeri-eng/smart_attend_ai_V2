@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { verifySession } from "@/lib/auth";
 import { verifyQRToken } from "@/lib/qr-engine";
+import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 
 export async function POST(request: NextRequest) {
   try {
@@ -113,25 +114,9 @@ const attendanceType = !lastAttendance ? 'IN' : 'OUT';
       ? 'تم تسجيل الحضور بنجاح' 
       : 'تم تسجيل الخروج بنجاح';
 
-    // جلب إعدادات الشركة (وقت الدوام + مهلة السماح)
-    const settings = await prisma.companySettings.findFirst();
-    const graceMinutes = settings?.gracePeriodMinutes ?? 5;
-    const [startHour, startMin] = (settings?.workStartTime ?? '09:00').split(':').map(Number);
-    const [endHour, endMin] = (settings?.workEndTime ?? '17:00').split(':').map(Number);
-
-    const now = new Date();
-    let attendanceStatus = 'ON_TIME';
-
-    if (attendanceType === 'IN') {
-      const workStart = new Date();
-      workStart.setHours(startHour, startMin + graceMinutes, 0, 0);
-      if (now > workStart) attendanceStatus = 'LATE';
-    } else {
-      // OUT: المعيار العالمي، الخروج المتأخر مش "متأخر" — فقط الخروج المبكر يُعتبر استثناء
-      const workEnd = new Date();
-      workEnd.setHours(endHour, endMin, 0, 0);
-      attendanceStatus = now < workEnd ? 'EARLY_LEAVE' : 'ON_TIME';
-    }
+    // جلب إعدادات الشركة وحساب الحضور بالمنطق الموحد (lib/attendance-logic)
+    const settings = await getAttendanceSettings();
+    const attendanceStatus = computeAttendanceStatus(attendanceType, new Date(), settings);
 
     // إنشاء سجل الحضور
     const attendance = await prisma.attendance.create({

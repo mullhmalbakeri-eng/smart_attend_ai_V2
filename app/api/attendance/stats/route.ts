@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { prisma } from "@/lib/prisma";
+import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 
 export async function GET() {
   try {
@@ -9,80 +8,65 @@ export async function GET() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    // Fetch real-time attendance stats from database
-    const totalEmployees = await prisma.employee.count();
-    
-    const presentToday = await prisma.attendance.groupBy({
-      by: ['employeeId'],
-      where: {
-        timestamp: {
-          gte: today
+    const settings = await getAttendanceSettings();
+
+    const [totalEmployees, todayIns, todayOuts, recentCheckIns] = await Promise.all([
+      prisma.employee.count(),
+      prisma.attendance.findMany({
+        where: { timestamp: { gte: today }, type: "IN" },
+        select: { employeeId: true, timestamp: true },
+      }),
+      prisma.attendance.findMany({
+        where: { timestamp: { gte: today }, type: "OUT" },
+        select: { employeeId: true, timestamp: true },
+      }),
+      prisma.attendance.findMany({
+        where: { timestamp: { gte: today } },
+        include: {
+          employee: {
+            include: { department: true },
+          },
         },
-        type: 'IN'
-      }
-    }).then(result => result.length);
-    
-    // Get present employee IDs
-    const presentEmployeeIds = await prisma.attendance.groupBy({
-      by: ['employeeId'],
-      where: {
-        timestamp: {
-          gte: today
-        },
-        type: 'IN'
-      }
-    }).then(result => result.map(r => r.employeeId));
-    
-    const absentToday = await prisma.employee.count({
-      where: {
-        id: {
-          notIn: presentEmployeeIds
-        }
-      }
-    });
-    
-    const lateToday = await prisma.attendance.groupBy({
-      by: ['employeeId'],
-      where: {
-        timestamp: {
-          gte: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 9, 0, 0, 0)
-        },
-        type: 'IN'
-      }
-    }).then(result => result.length);
-    
-    const recentCheckIns = await prisma.attendance.findMany({
-      where: {
-        timestamp: {
-          gte: today
-        }
-      },
-      include: {
-        employee: {
-          include: {
-            department: true
-          }
-        }
-      },
-      orderBy: { timestamp: 'desc' },
-      take: 10
-    });
+        orderBy: { timestamp: "desc" },
+        take: 10,
+      }),
+    ]);
+
+    const presentIds = new Set(todayIns.map((record) => record.employeeId));
+    const presentToday = presentIds.size;
+    const absentToday = Math.max(0, totalEmployees - presentToday);
+
+    // LATE و EARLY_LEAVE يحسبان بنفس منطق scan (CompanySettings) وليس 9:00 ثابتة
+    const lateIds = new Set(
+      todayIns
+        .filter((record) => computeAttendanceStatus("IN", record.timestamp, settings) === "LATE")
+        .map((record) => record.employeeId)
+    );
+    const lateToday = lateIds.size;
+
+    const earlyLeaveIds = new Set(
+      todayOuts
+        .filter((record) => computeAttendanceStatus("OUT", record.timestamp, settings) === "EARLY_LEAVE")
+        .map((record) => record.employeeId)
+    );
+    const earlyLeaveToday = earlyLeaveIds.size;
 
     const stats = {
       totalEmployees,
       presentToday,
       absentToday,
       lateToday,
-      recentCheckIns: recentCheckIns.map((record: any) => ({
+      earlyLeaveToday,
+      recentCheckIns: recentCheckIns.map((record) => ({
         id: record.id,
         userName: record.employee.name,
-        department: record.employee.department?.name || 'Unknown',
-        time: record.timestamp.toLocaleTimeString('ar-EG', { 
-          hour: '2-digit', 
-          minute: '2-digit' 
+        department: record.employee.department?.name || "Unknown",
+        time: record.timestamp.toLocaleTimeString("ar-EG", {
+          hour: "2-digit",
+          minute: "2-digit",
         }),
-        type: record.type
-      }))
+        type: record.type,
+      })),
     };
 
     return NextResponse.json(stats);
