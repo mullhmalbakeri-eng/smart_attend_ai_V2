@@ -52,11 +52,21 @@ export async function middleware(request: NextRequest) {
     }
 
     if (!session) {
-      // شاشة العرض العامة: توكن مخصص طويل الأجل (عرض فقط) بدل جلسة أدمن
-      const screenToken = request.headers.get('x-screen-token');
+      // شاشة العرض العامة: توكن مخصص (هيدر أو كوكي httpOnly بعد الاستبدال) بدل جلسة أدمن.
+      // الـ middleware يتحقق من التوقيع فقط؛ الإلغاء/الانتهاء/التدوير يفحصه الراوتر من القاعدة.
+      const screenToken =
+        request.headers.get('x-screen-token') ?? request.cookies.get('screen-token')?.value;
       if (
         request.method === 'GET' &&
         DISPLAY_SCREEN_API_PATHS.has(pathname) &&
+        (await verifyScreenToken(screenToken))
+      ) {
+        return NextResponse.next();
+      }
+      // استبدال رابط الشاشة مرة واحدة: POST وحيد مسموح بالتوكن قبل وجود الكوكي
+      if (
+        request.method === 'POST' &&
+        pathname === '/api/attendance/screen-token/exchange' &&
         (await verifyScreenToken(screenToken))
       ) {
         return NextResponse.next();

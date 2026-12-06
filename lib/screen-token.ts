@@ -17,9 +17,9 @@ const secret = new TextEncoder().encode(secretValue);
 const SCREEN_TOKEN_SCOPE = 'display';
 const SCREEN_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60; // 90 يوماً
 
-export async function createScreenToken(): Promise<string> {
+export async function createScreenToken(jti?: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ scope: SCREEN_TOKEN_SCOPE })
+  return new SignJWT({ scope: SCREEN_TOKEN_SCOPE, jti: jti ?? globalThis.crypto.randomUUID() })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt(now)
     .setExpirationTime(now + SCREEN_TOKEN_TTL_SECONDS)

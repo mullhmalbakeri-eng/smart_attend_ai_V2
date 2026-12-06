@@ -63,7 +63,22 @@ model CompanySettings {
   workEndTime        String   @default("17:00")
   gracePeriodMinutes Int      @default(15)
   qrRefreshInterval  Int      @default(30)
+  // قائمة IP/شبكات مسموحة (CSV) لتوليد رموز QR بتوكن الشاشة — فارغة يعني الكل مسموح
+  screenAllowedIps   String?
   createdAt          DateTime @default(now())
+}
+
+// توكنات شاشة العرض العامة القابلة للإلغاء: يُخزَّن هاش SHA-256 للتوكن فقط لا التوكن نفسه.
+// الرابط ?screen=TOKEN يُستبدل مرة واحدة بكوكي httpOnly ثم يُدوَّر الهاش فيبطل الرابط.
+model ScreenToken {
+  id         Int       @id @default(autoincrement())
+  tokenHash  String    @unique
+  label      String?
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  lastIp     String?
 }
 
 // نوع الإجازة: ANNUAL | SICK | EMERGENCY | UNPAID
