@@ -2,7 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateQRToken, generateLiveMonitorToken } from "@/lib/qr-engine";
 import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/auth";
-import { verifyScreenToken } from "@/lib/screen-token";
+import {
+  findActiveScreenToken,
+  getClientIp,
+  isScreenIpAllowed,
+  touchScreenToken,
+} from "@/lib/screen-token-db";
+
+// حد معدل توليد QR بتوكن الشاشة: طلب واحد كل 5 ثوانٍ على الأكثر لكل توكن (في الذاكرة لكل عملية خادم)
+const SCREEN_TOKEN_QR_MIN_INTERVAL_MS = 5000;
+const lastScreenQrAtByTokenId = new Map<number, number>();
 
 async function getSession(request: NextRequest) {
   const token = request.cookies.get('auth-token')?.value;
@@ -12,9 +21,38 @@ async function getSession(request: NextRequest) {
 // GET endpoint for live monitor screen — للإدارة أو بتوكن شاشة العرض (عرض فقط)
 export async function GET(request: NextRequest) {
   try {
-    // شاشة العرض العامة: توكن مخصص طويل الأجل بدل جلسة أدمن تنتهي كل 24 ساعة
-    const screenToken = request.headers.get('x-screen-token');
-    if (await verifyScreenToken(screenToken)) {
+    // شاشة العرض العامة: توكن قاعدة بيانات نشط (هيدر أو كوكي) بدل جلسة أدمن.
+    // التحقق القاعدي يرفض الملغى/المنتهي، وحد المعدل طلب/5 ثوانٍ لكل توكن،
+    // ويُسجَّل آخر IP مستخدم على الصف.
+    const presentedScreenToken =
+      request.headers.get('x-screen-token') ?? request.cookies.get('screen-token')?.value;
+    const screenRow = presentedScreenToken
+      ? await findActiveScreenToken(presentedScreenToken)
+      : null;
+    if (screenRow) {
+      const ip = getClientIp(request.headers);
+      if (!(await isScreenIpAllowed(ip))) {
+        return NextResponse.json(
+          { error: 'الشبكة غير مسموحة لتوكن الشاشة' },
+          { status: 403, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+      const nowMs = Date.now();
+      const lastAt = lastScreenQrAtByTokenId.get(screenRow.id);
+      if (lastAt !== undefined && nowMs - lastAt < SCREEN_TOKEN_QR_MIN_INTERVAL_MS) {
+        return NextResponse.json(
+          { error: 'تجاوز حد المعدل: طلب واحد كل 5 ثوانٍ على الأكثر' },
+          {
+            status: 429,
+            headers: {
+              'Cache-Control': 'no-store',
+              'Retry-After': String(Math.ceil((SCREEN_TOKEN_QR_MIN_INTERVAL_MS - (nowMs - lastAt)) / 1000)),
+            },
+          }
+        );
+      }
+      lastScreenQrAtByTokenId.set(screenRow.id, nowMs);
+      await touchScreenToken(screenRow.id, ip);
       const token = generateLiveMonitorToken();
       return NextResponse.json(
         { success: true, token },

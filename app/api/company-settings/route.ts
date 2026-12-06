@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { verifySession } from "@/lib/auth";
+import { findActiveScreenToken, validateAllowedIpList } from "@/lib/screen-token-db";
 
 const DEFAULT_LOGO_URL = '/logo.png';
 
@@ -26,8 +28,20 @@ function validateLogoUrl(value: unknown): { ok: true; value: string } | { ok: fa
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    // بلا جلسة: لا يُسمح إلا بتوكن شاشة نشط غير ملغى (هيدر أو كوكي) — تحقق قاعدي هنا، لأن الـ middleware يفحص التوقيع فقط
+    const authCookie = request.cookies.get('auth-token')?.value;
+    const session = authCookie ? await verifySession(authCookie) : null;
+    if (!session) {
+      const presented =
+        request.headers.get('x-screen-token') ?? request.cookies.get('screen-token')?.value;
+      const screenRow = presented ? await findActiveScreenToken(presented) : null;
+      if (!screenRow) {
+        return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+      }
+    }
+
     const settings = await prisma.companySettings.findFirst({
       orderBy: { createdAt: 'desc' }
     });
@@ -79,6 +93,19 @@ export async function POST(request: NextRequest) {
     }
     const logoUrl = logoValidation.value;
 
+    // قائمة الشبكات المسموحة للشاشة (اختيارية): فارغة تعني الكل مسموح
+    let screenAllowedIps: string | null = null;
+    if (data.screenAllowedIps !== undefined) {
+      if (!validateAllowedIpList(data.screenAllowedIps)) {
+        return NextResponse.json(
+          { error: 'قائمة الشبكات المسموحة غير صالحة: يجب عناوين IPv4 أو شبكات CIDR مفصولة بفواصل' },
+          { status: 400 }
+        );
+      }
+      const trimmedIps = typeof data.screenAllowedIps === 'string' ? data.screenAllowedIps.trim() : '';
+      screenAllowedIps = trimmedIps ? trimmedIps : null;
+    }
+
     // Check if user has admin permissions (you might want to add proper auth here)
     // For now, we'll proceed without auth check as requested
 
@@ -98,6 +125,7 @@ export async function POST(request: NextRequest) {
           workStartTime: data.workStartTime,
           workEndTime: data.workEndTime,
           gracePeriodMinutes: data.gracePeriodMinutes,
+          ...(data.screenAllowedIps !== undefined ? { screenAllowedIps } : {}),
         }
       });
     } else {
@@ -109,6 +137,7 @@ export async function POST(request: NextRequest) {
           workStartTime: data.workStartTime,
           workEndTime: data.workEndTime,
           gracePeriodMinutes: data.gracePeriodMinutes,
+          ...(data.screenAllowedIps !== undefined ? { screenAllowedIps } : {}),
         }
       });
     }
