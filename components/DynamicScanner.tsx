@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { RefreshCw, Users, UserX, AlertCircle, Activity } from 'lucide-react';
 
@@ -18,7 +18,32 @@ interface AttendanceStats {
   }>;
 }
 
-export default function DynamicScanner({ className = "" }: { className?: string }) {
+const DEFAULT_LOGO_URL = '/logo.png';
+
+/** الشعار يُقبل فقط رابط http(s) أو مساراً نسبياً يبدأ بـ / (بلا مسارات ملفات/Windows) */
+function isSafeLogoUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const s = value.trim();
+  if (!s || /[\\\s]/.test(s)) return false;
+  if (s.startsWith('/')) return !s.startsWith('//');
+  try {
+    const url = new URL(s);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export default function DynamicScanner({
+  className = "",
+  variant = "full",
+}: {
+  className?: string;
+  // full: شاشة المراقبة الداخلية للأدمن (إحصائيات + آخر الدخول) — live-monitor
+  // screen: شاشة العرض العامة بتوكن الشاشة — شعار+اسم+QR+ساعة فقط، بلا أي إحصائيات
+  variant?: "full" | "screen";
+}) {
+  const isScreen = variant === "screen";
   const [token, setToken] = useState<string>('');
   const [stats, setStats] = useState<AttendanceStats>({
     presentToday: 0,
@@ -29,18 +54,22 @@ export default function DynamicScanner({ className = "" }: { className?: string 
   });
   const [isLoading, setIsLoading] = useState(false);
   const [tokenError, setTokenError] = useState<string>('');
-  const [mounted, setMounted] = useState(false);
+  // mounted عبر useSyncExternalStore: false على السيرفر/أول رندر ثم true بعد الهيدريشن (بلا setState في effect)
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  // وضع الشاشة العامة: اسم الشركة وشعارها وساعة حية
+  const [companyName, setCompanyName] = useState('شركة الاتحاد');
+  const [logoUrl, setLogoUrl] = useState<string>(DEFAULT_LOGO_URL);
+  const [now, setNow] = useState<Date>(new Date());
 
   // توكن شاشة العرض العامة (?screen=...) — يُرسل كـ header بدل جلسة أدمن
   const getScreenToken = (): string | null => {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('screen');
   };
-
-  // Prevent hydration issues
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const fetchToken = useCallback(async () => {
     setIsLoading(true);
@@ -92,13 +121,43 @@ export default function DynamicScanner({ className = "" }: { className?: string 
     }
   }, []);
 
+  // وضع الشاشة العامة فقط: اسم الشركة والشعار (البيانات العامة الدنيا المسموحة بالتوكن)
+  const fetchCompanyInfo = useCallback(async () => {
+    try {
+      const screenToken = getScreenToken();
+      const response = await fetch('/api/company-settings', {
+        headers: screenToken ? { 'x-screen-token': screenToken } : undefined,
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (typeof data?.settings?.companyName === 'string' && data.settings.companyName.trim()) {
+        setCompanyName(data.settings.companyName);
+      }
+      setLogoUrl(isSafeLogoUrl(data?.settings?.logoUrl) ? data.settings.logoUrl : DEFAULT_LOGO_URL);
+    } catch {
+      // نُبقي القيم الافتراضية عند تعذّر الجلب
+    }
+  }, []);
+
   useEffect(() => {
     if (!mounted) return;
-    
-    // Initial fetch
-    fetchToken();
-    fetchStats();
 
+    // Initial fetch — جلب خارجي عند التحميل: fetchToken يضبط حالة التحميل قبل الطلب عمداً
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchToken();
+
+    if (isScreen) {
+      // وضع الشاشة العامة: لا طلبات إحصائيات إطلاقاً من هذه الصفحة
+      fetchCompanyInfo();
+      const clockInterval = setInterval(() => setNow(new Date()), 1000);
+      const tokenInterval = setInterval(fetchToken, 10000);
+      return () => {
+        clearInterval(clockInterval);
+        clearInterval(tokenInterval);
+      };
+    }
+
+    fetchStats();
     const statsInterval = setInterval(fetchStats, 5000);
     const tokenInterval = setInterval(fetchToken, 10000);
 
@@ -106,13 +165,58 @@ export default function DynamicScanner({ className = "" }: { className?: string 
       clearInterval(statsInterval);
       clearInterval(tokenInterval);
     };
-  }, [mounted, fetchToken, fetchStats]);
+  }, [mounted, fetchToken, fetchStats, fetchCompanyInfo, isScreen]);
 
   if (!mounted) {
     return (
       <div className={`bg-[#f8fafc] min-h-screen p-8 ${className}`}>
         <div className="flex items-center justify-center h-full">
           <div className="text-[#475569]">Loading...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isScreen) {
+    return (
+      <div className={`bg-[#f8fafc] min-h-screen p-8 ${className}`}>
+        <div className="flex flex-col items-center mt-6">
+          {/* eslint-disable-next-line @next/next/no-img-element -- شعار خارجي بلا إعدادات next/image */}
+          <img src={logoUrl} alt={companyName} className="h-24 w-auto object-contain" />
+          <h1 className="text-4xl font-black text-[#1e293b] mt-4">{companyName}</h1>
+          <p className="text-2xl font-bold text-[#475569] mt-4" dir="ltr">
+            {now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          </p>
+          <p className="text-lg text-[#475569]">
+            {now.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+          </p>
+        </div>
+
+        <div className="flex flex-col items-center mt-8">
+          <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-8">
+            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+              {token ? (
+                <QRCodeSVG value={token} size={450} level="H" includeMargin={true} />
+              ) : (
+                <div className="flex flex-col items-center justify-center h-[200px] text-center">
+                  <p className="text-blue-600 animate-pulse mb-2">
+                    {isLoading ? 'جاري توليد الكود...' : 'فشل تحميل الكود'}
+                  </p>
+                  {tokenError && <p className="text-red-500 text-sm">{tokenError}</p>}
+                  {!isLoading && !token && (
+                    <button
+                      onClick={fetchToken}
+                      className="mt-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                    >
+                      إعادة المحاولة
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <p className="mt-6 text-2xl font-bold text-[#1e293b]">امسح الرمز لتسجيل حضورك</p>
         </div>
       </div>
     );

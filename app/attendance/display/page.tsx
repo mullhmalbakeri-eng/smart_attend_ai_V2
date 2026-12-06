@@ -3,5 +3,6 @@
 import DynamicScanner from "@/components/DynamicScanner";
 
 export default function QRDisplayPage() {
-  return <DynamicScanner />;
+  // وضع الشاشة العامة: شعار واسم الشركة ورمز QR وساعة فقط (بلا إحصائيات/أسماء)
+  return <DynamicScanner variant="screen" />;
 }

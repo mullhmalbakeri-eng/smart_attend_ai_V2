@@ -23,10 +23,12 @@ const ADMIN_API_PREFIXES = [
   '/api/nabd',
 ];
 
-// مسارات شاشة العرض العامة التي يسمح لها توكن الشاشة (عرض فقط، GET فقط)
+// مسارات شاشة العرض العامة المسموحة بتوكن الشاشة فقط (GET فقط):
+// توليد رمز QR + البيانات العامة الدنيا (اسم الشركة والشعار عبر company-settings).
+// أي مسار آخر (إحصائيات/موظفون/إجازات/إشعارات/حضور…) يُرفض 401 بلا جلسة.
 const DISPLAY_SCREEN_API_PATHS = new Set([
   '/api/attendance/generate-token',
-  '/api/dashboard/stats',
+  '/api/company-settings',
 ]);
 
 function isAdmin(session: { role?: string } | null): boolean {
