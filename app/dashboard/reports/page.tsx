@@ -342,30 +342,6 @@ export default function ReportsPage() {
     { label: 'إجازة', value: summary.onLeave, previous: summary.previous?.onLeave, icon: FileText, iconBg: 'bg-slate-600', valueClass: 'text-slate-700' },
   ];
 
-  const formatMinutes = (minutes: number): string => {
-    const total = Math.round(minutes);
-    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-  };
-
-  // هندسة رسم توزيع الوصول (SVG يدوي — لا recharts في المشروع)
-  const chartBuckets = summary.arrivalBuckets;
-  const chartMax = Math.max(1, ...chartBuckets.map((b) => b.count));
-  const CHART_W = 760;
-  const CHART_H = 240;
-  const CHART_PAD_L = 36;
-  const CHART_PAD_R = 12;
-  const CHART_PAD_T = 22;
-  const CHART_PAD_B = 32;
-  const chartPlotW = CHART_W - CHART_PAD_L - CHART_PAD_R;
-  const chartPlotH = CHART_H - CHART_PAD_T - CHART_PAD_B;
-  const bucketWidth = chartBuckets.length > 0 ? chartPlotW / chartBuckets.length : chartPlotW;
-  const thresholdX =
-    chartBuckets.length > 0
-      ? CHART_PAD_L +
-        ((summary.lateThresholdMinutes - chartBuckets[0].startMinutes) / 10) * bucketWidth
-      : 0;
-  const xLabelEvery = Math.max(1, Math.ceil(chartBuckets.length / 6));
-
   if (loading) {
     return (
       <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center">
@@ -547,66 +523,6 @@ export default function ReportsPage() {
               );
             })}
           </div>
-        </motion.div>
-
-        {/* Arrival distribution: 10-minute buckets, threshold line, exempt shading */}
-        <motion.div variants={itemVariants} initial="hidden" animate="visible" className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-6">
-          <h3 className="text-xl font-semibold text-slate-900 mb-1">توزيع أوقات الوصول</h3>
-          <p className="text-sm text-slate-500 mb-4">
-            كل عمود = 10 دقائق · الخط عند بداية الدوام + فترة السماح ({formatMinutes(summary.lateThresholdMinutes)}) ·
-            الجزء المظلل = متأخرون معفون (يوم استثنائي معتمد)
-          </p>
-          {chartBuckets.length === 0 ? (
-            <p className="text-slate-500 text-sm py-8 text-center">لا وصول مسجلاً في هذا اليوم</p>
-          ) : (
-            <>
-              <svg viewBox={`0 0 ${CHART_W} ${CHART_H}`} className="w-full" role="img" aria-label="توزيع أوقات الوصول">
-                <defs>
-                  <pattern id="exemptHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                    <rect width="6" height="6" fill="#f59e0b" />
-                    <rect width="3" height="6" fill="#fde68a" />
-                  </pattern>
-                </defs>
-                <line x1={CHART_PAD_L} y1={CHART_PAD_T} x2={CHART_PAD_L} y2={CHART_PAD_T + chartPlotH} stroke="#cbd5e1" strokeWidth="1" />
-                <line x1={CHART_PAD_L} y1={CHART_PAD_T + chartPlotH} x2={CHART_W - CHART_PAD_R} y2={CHART_PAD_T + chartPlotH} stroke="#94a3b8" strokeWidth="1" />
-                <text x={CHART_PAD_L - 6} y={CHART_PAD_T + 4} textAnchor="end" fontSize="11" fill="#64748b">{chartMax}</text>
-                <text x={CHART_PAD_L - 6} y={CHART_PAD_T + chartPlotH} textAnchor="end" fontSize="11" fill="#64748b">0</text>
-                {chartBuckets.map((bucket, i) => {
-                  const x = CHART_PAD_L + i * bucketWidth;
-                  const normalCount = bucket.count - bucket.exemptCount;
-                  const normalH = (normalCount / chartMax) * chartPlotH;
-                  const exemptH = (bucket.exemptCount / chartMax) * chartPlotH;
-                  const baseY = CHART_PAD_T + chartPlotH;
-                  return (
-                    <g key={bucket.startMinutes}>
-                      {normalCount > 0 && (
-                        <rect x={x + 1} y={baseY - normalH - exemptH} width={Math.max(1, bucketWidth - 2)} height={normalH} fill="#2563eb" />
-                      )}
-                      {bucket.exemptCount > 0 && (
-                        <rect x={x + 1} y={baseY - normalH - exemptH} width={Math.max(1, bucketWidth - 2)} height={exemptH} fill="url(#exemptHatch)" />
-                      )}
-                    </g>
-                  );
-                })}
-                <line x1={thresholdX} y1={CHART_PAD_T - 4} x2={thresholdX} y2={CHART_PAD_T + chartPlotH} stroke="#b91c1c" strokeWidth="1.5" strokeDasharray="5 4" />
-                <text x={Math.min(Math.max(thresholdX, CHART_PAD_L + 24), CHART_W - CHART_PAD_R - 24)} y={CHART_PAD_T - 8} textAnchor="middle" fontSize="12" fontWeight="600" fill="#b91c1c">
-                  {formatMinutes(summary.lateThresholdMinutes)}
-                </text>
-                {chartBuckets.map((bucket, i) =>
-                  i % xLabelEvery === 0 ? (
-                    <text key={`label-${bucket.startMinutes}`} x={CHART_PAD_L + i * bucketWidth + bucketWidth / 2} y={CHART_H - 8} textAnchor="middle" fontSize="11" fill="#64748b">
-                      {formatMinutes(bucket.startMinutes)}
-                    </text>
-                  ) : null
-                )}
-              </svg>
-              <div className="flex items-center gap-6 mt-2 text-sm text-slate-600">
-                <span className="flex items-center gap-2"><span className="inline-block w-4 h-4 bg-blue-600 rounded-sm" /> وصول عادي/متأخر غير معفى</span>
-                <span className="flex items-center gap-2"><span className="inline-block w-4 h-4 rounded-sm border border-amber-500 bg-amber-400" /> معفى (يوم استثنائي معتمد)</span>
-                <span className="flex items-center gap-2"><span className="inline-block w-4 border-t-2 border-dashed border-red-700" /> بداية الدوام + السماح {formatMinutes(summary.lateThresholdMinutes)}</span>
-              </div>
-            </>
-          )}
         </motion.div>
 
         {/* Attendance Records Table */}

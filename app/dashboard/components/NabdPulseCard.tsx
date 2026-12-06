@@ -19,6 +19,18 @@ interface NabdPayload {
   recentApproved: NabdDay[];
 }
 
+interface MiniBucket {
+  startMinutes: number;
+  count: number;
+  exemptCount: number;
+  lateCount: number;
+}
+
+function formatMinutesShort(minutes: number): string {
+  const total = Math.round(minutes);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
 function formatDateAr(dateKey: string): string {
   try {
     return new Date(dateKey + "T00:00:00").toLocaleDateString("ar-EG", {
@@ -37,6 +49,12 @@ export default function NabdPulseCard() {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // مخطط مصغر لتوزيع وصول يوم الاقتراح (يظهر فقط مع اقتراح معلّق) — مربوط بتاريخه لمنع عرض بيانات يوم سابق
+  const [miniChart, setMiniChart] = useState<{
+    date: string;
+    buckets: MiniBucket[];
+    thresholdMinutes: number | null;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -55,8 +73,37 @@ export default function NabdPulseCard() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- جلب خارجي عند التحميل (نفس نمط DynamicScanner)
     load();
   }, [load]);
+
+  // عند ظهور اقتراح معلّق فقط: جلب توزيع وصول ذلك اليوم للمخطط المصغر
+  const suggestionDate = data?.suggestion?.date ?? null;
+  useEffect(() => {
+    if (!suggestionDate) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/attendance?date=${suggestionDate}`, { cache: "no-store" });
+        if (cancelled || !res.ok) return;
+        const json = await res.json();
+        if (cancelled) return;
+        setMiniChart({
+          date: suggestionDate,
+          buckets: Array.isArray(json.summary?.arrivalBuckets) ? json.summary.arrivalBuckets : [],
+          thresholdMinutes:
+            typeof json.summary?.lateThresholdMinutes === "number"
+              ? json.summary.lateThresholdMinutes
+              : null,
+        });
+      } catch {
+        // المخطط اختياري — غيابه لا يعطل قرار الاعتماد
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [suggestionDate]);
 
   const review = async (action: "approve" | "reject") => {
     if (!data?.suggestion || busy) return;
@@ -89,6 +136,27 @@ export default function NabdPulseCard() {
   if (!visible || !data) return null;
 
   const { suggestion, recentApproved } = data;
+
+  // هندسة المخطط المصغر (ارتفاع SVG الفعلي 120px) — فقط إن طابقت البيانات تاريخ الاقتراح الحالي
+  const miniBuckets =
+    miniChart && suggestion && miniChart.date === suggestion.date ? miniChart.buckets : [];
+  const miniThresholdMinutes =
+    miniChart && suggestion && miniChart.date === suggestion.date ? miniChart.thresholdMinutes : null;
+  const miniMax = Math.max(1, ...miniBuckets.map((b) => b.count));
+  const MINI_W = 560;
+  const MINI_H = 150;
+  const MINI_PAD_L = 28;
+  const MINI_PAD_R = 8;
+  const MINI_PAD_T = 16;
+  const MINI_PAD_B = 20;
+  const miniPlotW = MINI_W - MINI_PAD_L - MINI_PAD_R;
+  const miniPlotH = MINI_H - MINI_PAD_T - MINI_PAD_B;
+  const miniBucketW = miniBuckets.length > 0 ? miniPlotW / miniBuckets.length : miniPlotW;
+  const miniThresholdX =
+    miniThresholdMinutes !== null && miniBuckets.length > 0
+      ? MINI_PAD_L + ((miniThresholdMinutes - miniBuckets[0].startMinutes) / 10) * miniBucketW
+      : null;
+  const miniLabelEvery = Math.max(1, Math.ceil(miniBuckets.length / 5));
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 mb-8">
@@ -141,6 +209,56 @@ export default function NabdPulseCard() {
               </button>
             </div>
           </div>
+          {miniBuckets.length > 0 && (
+            <div className="mt-3">
+              <p className="text-xs font-semibold text-slate-600 mb-1">توزيع أوقات الوصول في يوم الاقتراح</p>
+              <svg viewBox={`0 0 ${MINI_W} ${MINI_H}`} style={{ height: 120, width: "100%" }} role="img" aria-label="توزيع أوقات الوصول في يوم الاقتراح">
+                <defs>
+                  <pattern id="exemptHatchMini" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <rect width="6" height="6" fill="#f59e0b" />
+                    <rect width="3" height="6" fill="#fde68a" />
+                  </pattern>
+                </defs>
+                <line x1={MINI_PAD_L} y1={MINI_PAD_T + miniPlotH} x2={MINI_W - MINI_PAD_R} y2={MINI_PAD_T + miniPlotH} stroke="#94a3b8" strokeWidth="1" />
+                <text x={MINI_PAD_L - 4} y={MINI_PAD_T + 4} textAnchor="end" fontSize="10" fill="#64748b">{miniMax}</text>
+                {miniBuckets.map((bucket, i) => {
+                  const x = MINI_PAD_L + i * miniBucketW;
+                  const normalCount = bucket.count - bucket.lateCount;
+                  const normalH = (normalCount / miniMax) * miniPlotH;
+                  const lateH = (bucket.lateCount / miniMax) * miniPlotH;
+                  const baseY = MINI_PAD_T + miniPlotH;
+                  return (
+                    <g key={bucket.startMinutes}>
+                      {normalCount > 0 && (
+                        <rect x={x + 1} y={baseY - normalH - lateH} width={Math.max(1, miniBucketW - 2)} height={normalH} fill="#2563eb" />
+                      )}
+                      {bucket.lateCount > 0 && (
+                        <rect x={x + 1} y={baseY - normalH - lateH} width={Math.max(1, miniBucketW - 2)} height={lateH} fill="url(#exemptHatchMini)" />
+                      )}
+                    </g>
+                  );
+                })}
+                {miniThresholdX !== null && (
+                  <>
+                    <line x1={miniThresholdX} y1={MINI_PAD_T - 2} x2={miniThresholdX} y2={MINI_PAD_T + miniPlotH} stroke="#b91c1c" strokeWidth="1.5" strokeDasharray="4 3" />
+                    <text x={Math.min(Math.max(miniThresholdX, MINI_PAD_L + 20), MINI_W - MINI_PAD_R - 20)} y={MINI_PAD_T - 4} textAnchor="middle" fontSize="10" fontWeight="600" fill="#b91c1c">
+                      {miniThresholdMinutes !== null ? formatMinutesShort(miniThresholdMinutes) : ""}
+                    </text>
+                  </>
+                )}
+                {miniBuckets.map((bucket, i) =>
+                  i % miniLabelEvery === 0 ? (
+                    <text key={`mini-label-${bucket.startMinutes}`} x={MINI_PAD_L + i * miniBucketW + miniBucketW / 2} y={MINI_H - 4} textAnchor="middle" fontSize="10" fill="#64748b">
+                      {formatMinutesShort(bucket.startMinutes)}
+                    </text>
+                  ) : null
+                )}
+              </svg>
+              <p className="text-[11px] text-slate-500 mt-1">
+                الأزرق: وصول في الوقت · المظلل: متأخرون (يُعفون إن اعتُمد اليوم) · الخط: بداية الدوام + السماح
+              </p>
+            </div>
+          )}
           {message && (
             <p className="text-xs text-slate-600 mt-3 border-t border-purple-100 pt-2">
               {message}

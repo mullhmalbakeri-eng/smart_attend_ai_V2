@@ -143,9 +143,13 @@ export default function NabdRhythmCard() {
         </p>
       ) : hasNothing ? (
         <p className="mt-4 text-sm text-slate-600">
-          {usingLatestAttendanceDate
-            ? "لا ملاحظات على إيقاع الفريق في آخر يوم حضور."
-            : "لا ملاحظات على إيقاع الفريق اليوم."}
+          {data.summary.evaluated > 0
+            ? `فُحص ${data.summary.evaluated} موظفاً مقابل نمطهم الشخصي، لم يظهر انحراف واضح${
+                usingLatestAttendanceDate ? " في آخر يوم حضور" : " اليوم"
+              }.`
+            : usingLatestAttendanceDate
+              ? "لا ملاحظات على إيقاع الفريق في آخر يوم حضور."
+              : "لا ملاحظات على إيقاع الفريق اليوم."}
         </p>
       ) : (
         <>

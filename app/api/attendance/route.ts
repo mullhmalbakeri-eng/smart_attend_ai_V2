@@ -28,7 +28,7 @@ export interface DayAttendanceSummary {
   exceptionalDay: boolean;
   lateRatio: number;
   lateThresholdMinutes: number;
-  arrivalBuckets: Array<{ startMinutes: number; count: number; exemptCount: number }>;
+  arrivalBuckets: Array<{ startMinutes: number; count: number; exemptCount: number; lateCount: number }>;
 }
 
 /**
@@ -82,7 +82,7 @@ async function computeDaySummary(
   let onTime = 0;
   let late = 0;
   let lateExempt = 0;
-  const bucketMap = new Map<number, { count: number; exemptCount: number }>();
+  const bucketMap = new Map<number, { count: number; exemptCount: number; lateCount: number }>();
   for (const ts of firstIn.values()) {
     const status = computeAttendanceStatus('IN', ts, settings);
     const exempt = exceptionalDay && status === 'LATE';
@@ -92,8 +92,9 @@ async function computeDaySummary(
     if (includeBuckets) {
       const minutes = ts.getHours() * 60 + ts.getMinutes() + ts.getSeconds() / 60;
       const bucketStart = Math.floor(minutes / 10) * 10;
-      const bucket = bucketMap.get(bucketStart) ?? { count: 0, exemptCount: 0 };
+      const bucket = bucketMap.get(bucketStart) ?? { count: 0, exemptCount: 0, lateCount: 0 };
       bucket.count++;
+      if (status === 'LATE') bucket.lateCount++;
       if (exempt) bucket.exemptCount++;
       bucketMap.set(bucketStart, bucket);
     }
@@ -114,8 +115,13 @@ async function computeDaySummary(
   if (includeBuckets && bucketMap.size > 0) {
     const starts = [...bucketMap.keys()].sort((a, b) => a - b);
     for (let b = starts[0]; b <= starts[starts.length - 1]; b += 10) {
-      const bucket = bucketMap.get(b) ?? { count: 0, exemptCount: 0 };
-      arrivalBuckets.push({ startMinutes: b, count: bucket.count, exemptCount: bucket.exemptCount });
+      const bucket = bucketMap.get(b) ?? { count: 0, exemptCount: 0, lateCount: 0 };
+      arrivalBuckets.push({
+        startMinutes: b,
+        count: bucket.count,
+        exemptCount: bucket.exemptCount,
+        lateCount: bucket.lateCount,
+      });
     }
   }
 
