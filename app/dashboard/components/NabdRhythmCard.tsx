@@ -41,15 +41,48 @@ interface PersonalPayload {
   };
 }
 
+function localDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export default function NabdRhythmCard() {
   const [data, setData] = useState<PersonalPayload | null>(null);
   const [visible, setVisible] = useState(false);
+  // true عندما قيّمنا آخر يوم فيه حضور بدل اليوم (لا دخول اليوم في القاعدة)
+  const [usingLatestAttendanceDate, setUsingLatestAttendanceDate] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/nabd/personal", { cache: "no-store" });
+        // آخر يوم فيه حضور (نفس منطق /api/attendance/latest-date): إن لم يوجد أي
+        // دخول اليوم، قيّم ذلك اليوم واعرضه بوضوح بدل ملاحظات فارغة عن يوم بلا حضور.
+        const todayKey = localDateKey(new Date());
+        let targetDate: string | null = null;
+        let usingLatest = false;
+        try {
+          const latestRes = await fetch("/api/attendance/latest-date", { cache: "no-store" });
+          if (latestRes.status === 401 || latestRes.status === 403) {
+            if (!cancelled) setVisible(false);
+            return;
+          }
+          if (latestRes.ok) {
+            const latestJson: { date: string | null } = await latestRes.json();
+            if (latestJson.date && latestJson.date !== todayKey) {
+              targetDate = latestJson.date;
+              usingLatest = true;
+            }
+          }
+        } catch {
+          // تعذّر جلب آخر يوم حضور — نكمل بتقييم اليوم الافتراضي
+        }
+        if (cancelled) return;
+
+        const url = targetDate ? `/api/nabd/personal?date=${targetDate}` : "/api/nabd/personal";
+        const res = await fetch(url, { cache: "no-store" });
         if (cancelled) return;
         if (res.status === 401 || res.status === 403) {
           setVisible(false);
@@ -59,6 +92,8 @@ export default function NabdRhythmCard() {
         const json: PersonalPayload = await res.json();
         if (cancelled) return;
         setData(json);
+        // التاريخ المعروض فعلياً هو المرجع: إن كان غير اليوم فهو آخر يوم حضور
+        setUsingLatestAttendanceDate(usingLatest || json.date !== todayKey);
         setVisible(true);
       } catch {
         // صامت: لا نعرض بطاقتك لغير الأدمن
@@ -96,12 +131,22 @@ export default function NabdRhythmCard() {
         </p>
       )}
 
+      {usingLatestAttendanceDate && (
+        <p className="mt-3 text-xs text-slate-500">
+          آخر يوم فيه حضور: <span dir="ltr">{data.date}</span>
+        </p>
+      )}
+
       {data.exceptionalDay ? (
         <p className="mt-4 text-sm text-slate-600 bg-slate-50 rounded-lg px-4 py-3">
-          اليوم معتمد استثنائياً، لذلك لا ملاحظات على الإيقاع الشخصي اليوم.
+          اليوم المُقيَّم معتمد استثنائياً، لذلك لا ملاحظات على الإيقاع الشخصي فيه.
         </p>
       ) : hasNothing ? (
-        <p className="mt-4 text-sm text-slate-600">لا ملاحظات على إيقاع الفريق اليوم.</p>
+        <p className="mt-4 text-sm text-slate-600">
+          {usingLatestAttendanceDate
+            ? "لا ملاحظات على إيقاع الفريق في آخر يوم حضور."
+            : "لا ملاحظات على إيقاع الفريق اليوم."}
+        </p>
       ) : (
         <>
           {data.notes.length > 0 && (
@@ -116,7 +161,8 @@ export default function NabdRhythmCard() {
                     className="text-sm text-slate-700 bg-slate-50 rounded-lg px-4 py-3"
                   >
                     <span className="font-semibold text-slate-800">{note.employeeName}</span>{" "}
-                    وصل اليوم قرابة {minutesLate} دقيقة بعد موعده المعتاد
+                    {usingLatestAttendanceDate ? "وصل في آخر يوم حضور" : "وصل اليوم"} قرابة{" "}
+                    {minutesLate} دقيقة بعد موعده المعتاد
                     {note.medianTime && (
                       <> (حوالي <span dir="ltr">{note.medianTime}</span>)</>
                     )}

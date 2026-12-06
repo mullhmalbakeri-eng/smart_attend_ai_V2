@@ -31,6 +31,8 @@ const SNOW_DAY_INDEX = 20; // يوم العمل رقم 21 → 45% متأخرون
 const LIGHT_DAY_INDEX = 28; // يوم العمل رقم 29 → 20% متأخرون
 const GRADUAL_START_INDEX = WORKDAY_COUNT - 25; // آخر 25 يوم عمل = 5 أسابيع
 const GRADUAL_EMPLOYEE_INDEX = 1; // موظف غير حساب الأدمن
+// انجراف فعلي تدريجي: +1.5 دقيقة لكل يوم عمل خلال آخر 25 يوم عمل (يصل إلى +36 دقيقة)
+const GRADUAL_DRIFT_MIN_PER_DAY = 1.5;
 
 // حساب الأدمن المعروف — في نسخة الديمو فقط
 const ADMIN_EMAIL = 'admin-demo@example.com';
@@ -77,17 +79,23 @@ function clamp(value: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, value));
 }
 
-/** أيام العمل فقط (الجمعة 5 والسبت 6 عطلة) */
-function buildWorkdays(start: Date, count: number): Date[] {
+/**
+ * آخر `count` أيام عمل قبل تاريخ التشغيل (تواريخ نسبية دائماً): آخر يوم عمل
+ * strictly قبل اليوم، ثم الرجوع للخلف. الجمعة (5) والسبت (6) عطلة ولا تدخل.
+ * بهذا يبقى آخر يوم في بيانات الديمو دائماً هو آخر يوم عمل قبل اليوم الحالي،
+ * ويبقى يوم الثلج (ضمن نافذة الأيام) داخل البيانات بتاريخه النسبي الجديد.
+ */
+function buildWorkdaysEndingBeforeToday(count: number): Date[] {
   const days: Date[] = [];
-  const d = new Date(start);
+  const d = new Date();
   d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 1); // strictly قبل تاريخ التشغيل
   while (days.length < count) {
     const dow = d.getDay();
     if (dow !== 5 && dow !== 6) days.push(new Date(d));
-    d.setDate(d.getDate() + 1);
+    d.setDate(d.getDate() - 1);
   }
-  return days;
+  return days.reverse();
 }
 
 function atMinutes(day: Date, totalMinutes: number): Date {
@@ -175,7 +183,11 @@ async function main() {
     }
 
     const settings = await getAttendanceSettings();
-    const workdays = buildWorkdays(new Date(2026, 9, 4), WORKDAY_COUNT);
+    const workdays = buildWorkdaysEndingBeforeToday(WORKDAY_COUNT);
+    console.log(
+      `📅 نطاق الديمو النسبي: ${workdays[0].toDateString()} → ${workdays[workdays.length - 1].toDateString()} ` +
+        `(آخر يوم عمل قبل اليوم)`
+    );
 
     // وقت وصول شخصي لكل موظف (حوالي 09:05 ± 8 دقائق)
     const personalBase = employees.map(() => 9 * 60 + 5 + (rng() - 0.5) * 16);
@@ -213,11 +225,10 @@ async function main() {
           const noise = (rng() + rng() + rng() - 1.5) * 16;
           arrival = personalBase[empIdx] + sharedShock + noise;
 
-          // موظف واحد يتأخر تدريجياً في آخر 5 أسابيع (آخر 25 يوم عمل)
+          // موظف واحد ينجرف فعلياً +1.5 دقيقة/يوم عمل في آخر 25 يوم عمل
+          // (تراكم يومي حقيقي: اليوم الأول +0 ثم +1.5، +3، … حتى +36 في اليوم الأخير)
           if (empIdx === GRADUAL_EMPLOYEE_INDEX && dayIdx >= GRADUAL_START_INDEX) {
-            const progress =
-              (dayIdx - GRADUAL_START_INDEX) / (WORKDAY_COUNT - 1 - GRADUAL_START_INDEX);
-            arrival += progress * 70; // حتى +70 دقيقة
+            arrival += (dayIdx - GRADUAL_START_INDEX) * GRADUAL_DRIFT_MIN_PER_DAY;
           }
         }
 
