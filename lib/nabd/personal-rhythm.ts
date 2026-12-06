@@ -120,8 +120,8 @@ export function buildArrivalsFromRows(
   return arrivals;
 }
 
-/** آخر `count` أيام عمل strictly قبل dateKey، بتسلسل زمني تصاعدي (بلا جمعة/سبت) */
-function previousWorkdays(dateKey: string, count: number): string[] {
+/** آخر `count` أيام عمل strictly قبل dateKey، بتسلسل زمني تصاعدي (بلا جمعة/سبت) — مُصدَّرة لإعادة الاستخدام (drift) */
+export function previousWorkdays(dateKey: string, count: number): string[] {
   const cursor = parseDateKey(dateKey);
   const days: string[] = [];
   while (days.length < count) {
@@ -132,8 +132,8 @@ function previousWorkdays(dateKey: string, count: number): string[] {
   return days.reverse();
 }
 
-/** آخر `count` أيام عمل حتى dateKey شاملاً (إن كان يوم عمل)، بتصاعدي */
-function workdaysUpTo(dateKey: string, count: number): string[] {
+/** آخر `count` أيام عمل حتى dateKey شاملاً (إن كان يوم عمل)، بتصاعدي — مُصدَّرة لإعادة الاستخدام (drift) */
+export function workdaysUpTo(dateKey: string, count: number): string[] {
   const cursor = parseDateKey(dateKey);
   const days: string[] = [];
   while (days.length < count) {
@@ -148,8 +148,8 @@ function uniqueIds(ids: number[]): number[] {
   return [...new Set(ids.filter((id) => Number.isFinite(id)))];
 }
 
-/** وسيط مصفوفة مرتّبة تصاعدياً بعد حذف العنصر عند index (لإزاحة الفريق leave-one-out) */
-function medianExcludingIndex(sortedAsc: number[], index: number): number {
+/** وسيط مصفوفة مرتّبة تصاعدياً بعد حذف العنصر عند index (لإزاحة الفريق leave-one-out) — مُصدَّرة لإعادة الاستخدام (drift) */
+export function medianExcludingIndex(sortedAsc: number[], index: number): number {
   const n = sortedAsc.length - 1;
   if (n <= 0) return 0;
   const at = (k: number) => sortedAsc[k < index ? k : k + 1];
