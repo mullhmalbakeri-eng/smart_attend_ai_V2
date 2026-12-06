@@ -3,8 +3,150 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
-import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
-import { formatDateKey } from "@/lib/nabd/exceptional-day";
+import { getAttendanceSettings, computeAttendanceStatus, type AttendanceSettings } from "@/lib/attendance-logic";
+import { formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
+
+function parseHHMMToMinutes(value: string | null | undefined, fallback: number): number {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value ?? '');
+  if (!match) return fallback;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  return h > 23 || m > 59 ? fallback : h * 60 + m;
+}
+
+export interface DayAttendanceSummary {
+  date: string;
+  checkIns: number;
+  onTime: number;
+  late: number;
+  lateExempt: number;
+  out: number;
+  earlyLeave: number;
+  absent: number;
+  onLeave: number;
+  activeEmployees: number;
+  exceptionalDay: boolean;
+  lateRatio: number;
+  lateThresholdMinutes: number;
+  arrivalBuckets: Array<{ startMinutes: number; count: number; exemptCount: number }>;
+}
+
+/**
+ * ملخص يوم لكل موظف: صف الحضور من أول دخول IN فقط لكل موظف نشط،
+ * وصف الخروج من آخر خروج، والغياب = النشطون − من لديهم دخول − من في إجازة معتمدة.
+ */
+async function computeDaySummary(
+  day: Date,
+  settings: AttendanceSettings,
+  includeBuckets: boolean
+): Promise<DayAttendanceSummary> {
+  const start = new Date(day);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  const dateKey = formatDateKey(start);
+
+  const [activeEmployees, ins, outs, flag, leaves] = await Promise.all([
+    prisma.employee.findMany({ where: { isActive: true }, select: { id: true } }),
+    prisma.attendance.findMany({
+      where: { timestamp: { gte: start, lt: end }, type: 'IN' },
+      select: { employeeId: true, timestamp: true },
+      orderBy: { timestamp: 'asc' },
+    }),
+    prisma.attendance.findMany({
+      where: { timestamp: { gte: start, lt: end }, type: 'OUT' },
+      select: { employeeId: true, timestamp: true },
+      orderBy: { timestamp: 'asc' },
+    }),
+    prisma.dayFlag.findUnique({ where: { date: dateKey } }),
+    prisma.leaveRequest.findMany({
+      where: { status: 'APPROVED', startDate: { lt: end }, endDate: { gte: start } },
+      select: { employeeId: true },
+    }),
+  ]);
+
+  const activeIds = new Set(activeEmployees.map((e) => e.id));
+  const exceptionalDay = flag?.status === 'APPROVED';
+
+  const firstIn = new Map<number, Date>();
+  for (const row of ins) {
+    if (!activeIds.has(row.employeeId)) continue;
+    if (!firstIn.has(row.employeeId)) firstIn.set(row.employeeId, row.timestamp);
+  }
+  const lastOut = new Map<number, Date>();
+  for (const row of outs) {
+    if (!activeIds.has(row.employeeId)) continue;
+    lastOut.set(row.employeeId, row.timestamp);
+  }
+
+  let onTime = 0;
+  let late = 0;
+  let lateExempt = 0;
+  const bucketMap = new Map<number, { count: number; exemptCount: number }>();
+  for (const ts of firstIn.values()) {
+    const status = computeAttendanceStatus('IN', ts, settings);
+    const exempt = exceptionalDay && status === 'LATE';
+    if (status === 'ON_TIME') onTime++;
+    else if (status === 'LATE' && exempt) lateExempt++;
+    else if (status === 'LATE') late++;
+    if (includeBuckets) {
+      const minutes = ts.getHours() * 60 + ts.getMinutes() + ts.getSeconds() / 60;
+      const bucketStart = Math.floor(minutes / 10) * 10;
+      const bucket = bucketMap.get(bucketStart) ?? { count: 0, exemptCount: 0 };
+      bucket.count++;
+      if (exempt) bucket.exemptCount++;
+      bucketMap.set(bucketStart, bucket);
+    }
+  }
+
+  let earlyLeave = 0;
+  for (const ts of lastOut.values()) {
+    if (computeAttendanceStatus('OUT', ts, settings) === 'EARLY_LEAVE') earlyLeave++;
+  }
+
+  const onLeaveIds = new Set(
+    leaves.map((l) => l.employeeId).filter((id) => activeIds.has(id))
+  );
+  const checkIns = firstIn.size;
+  const lateTotal = late + lateExempt;
+
+  const arrivalBuckets: DayAttendanceSummary['arrivalBuckets'] = [];
+  if (includeBuckets && bucketMap.size > 0) {
+    const starts = [...bucketMap.keys()].sort((a, b) => a - b);
+    for (let b = starts[0]; b <= starts[starts.length - 1]; b += 10) {
+      const bucket = bucketMap.get(b) ?? { count: 0, exemptCount: 0 };
+      arrivalBuckets.push({ startMinutes: b, count: bucket.count, exemptCount: bucket.exemptCount });
+    }
+  }
+
+  return {
+    date: dateKey,
+    checkIns,
+    onTime,
+    late,
+    lateExempt,
+    out: lastOut.size,
+    earlyLeave,
+    absent: Math.max(0, activeIds.size - checkIns - onLeaveIds.size),
+    onLeave: onLeaveIds.size,
+    activeEmployees: activeIds.size,
+    exceptionalDay,
+    lateRatio: checkIns > 0 ? lateTotal / checkIns : 0,
+    lateThresholdMinutes:
+      parseHHMMToMinutes(settings.workStartTime, 9 * 60) + settings.gracePeriodMinutes,
+    arrivalBuckets,
+  };
+}
+
+/** آخر يوم عمل (بلا جمعة/سبت) قبل التاريخ المعطى حصراً */
+function previousWorkday(day: Date): Date {
+  const cursor = new Date(day);
+  cursor.setHours(0, 0, 0, 0);
+  do {
+    cursor.setDate(cursor.getDate() - 1);
+  } while (isWeekend(formatDateKey(cursor)));
+  return cursor;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -77,17 +219,17 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const presentIds = new Set(records.filter(r => r.type === 'IN').map(r => r.employeeId));
-    const lateRecords = records.filter(r => r.status === 'LATE');
+    // ملخص لكل موظف من أول دخول IN فقط (لا عدّ مزدوج للخروج في "في الوقت")
+    const currentSummary = await computeDaySummary(targetDate, settings, true);
+    const prevDate = previousWorkday(targetDate);
+    const previousSummary = await computeDaySummary(prevDate, settings, false);
 
     const summary = {
+      ...currentSummary,
       total: records.length,
-      onTime: records.filter(r => r.status === 'ON_TIME').length,
-      late: lateRecords.filter(r => !r.exempt).length,
-      lateExempt: lateRecords.filter(r => r.exempt).length,
-      earlyLeave: records.filter(r => r.status === 'EARLY_LEAVE').length,
-      out: records.filter(r => r.type === 'OUT').length,
-      absent: Math.max(0, totalEmployees - presentIds.size)
+      totalEmployees,
+      previousDate: previousSummary.date,
+      previous: previousSummary,
     };
 
     return NextResponse.json({
