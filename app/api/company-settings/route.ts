@@ -1,14 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
+const DEFAULT_LOGO_URL = '/logo.png';
+
+/**
+ * رابط الشعار المقبول فقط: رابط http(s) صالح أو مسار نسبي يبدأ بـ /.
+ * يُرفض: مسارات Windows (D:\... / C:/...) ومسارات الملفات وأي مخطط آخر
+ * (file:, data:, javascript:...) والمسارات البروتوكولية النسبية (//...).
+ * القيمة الفارغة/الغائبة تعني الافتراضي /logo.png.
+ */
+function validateLogoUrl(value: unknown): { ok: true; value: string } | { ok: false } {
+  if (value === null || value === undefined) return { ok: true, value: DEFAULT_LOGO_URL };
+  if (typeof value !== 'string') return { ok: false };
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: DEFAULT_LOGO_URL };
+  if (/[\\\s]/.test(trimmed)) return { ok: false };
+  if (trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') ? { ok: false } : { ok: true, value: trimmed };
+  }
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? { ok: true, value: trimmed } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function GET() {
   try {
     const settings = await prisma.companySettings.findFirst({
       orderBy: { createdAt: 'desc' }
     });
 
+    // الافتراضي /logo.png عند الغياب أو أي قيمة مخزنة غير صالحة (مثل مسارات Windows القديمة)
+    const storedLogoCheck = settings ? validateLogoUrl(settings.logoUrl) : null;
+    const settingsWithDefaultLogo = settings
+      ? { ...settings, logoUrl: storedLogoCheck?.ok ? storedLogoCheck.value : DEFAULT_LOGO_URL }
+      : settings;
+
     return NextResponse.json(
-      { settings }, 
+      { settings: settingsWithDefaultLogo },
       {
         headers: {
           'Access-Control-Allow-Origin': '*',
@@ -38,6 +69,16 @@ export async function POST(request: NextRequest) {
     const data = await request.json();
     console.log('Company Settings API - Updating settings:', data);
 
+    // تحقق رابط الشعار قبل أي كتابة: http(s) أو مسار نسبي يبدأ بـ / فقط
+    const logoValidation = validateLogoUrl(data.logoUrl);
+    if (!logoValidation.ok) {
+      return NextResponse.json(
+        { error: 'رابط الشعار غير صالح: يجب أن يكون رابط http(s) أو مساراً نسبياً يبدأ بـ /' },
+        { status: 400 }
+      );
+    }
+    const logoUrl = logoValidation.value;
+
     // Check if user has admin permissions (you might want to add proper auth here)
     // For now, we'll proceed without auth check as requested
 
@@ -53,7 +94,7 @@ export async function POST(request: NextRequest) {
         where: { id: existingSettings.id },
         data: {
           companyName: data.companyName,
-          logoUrl: data.logoUrl || null,
+          logoUrl,
           workStartTime: data.workStartTime,
           workEndTime: data.workEndTime,
           gracePeriodMinutes: data.gracePeriodMinutes,
@@ -64,7 +105,7 @@ export async function POST(request: NextRequest) {
       settings = await prisma.companySettings.create({
         data: {
           companyName: data.companyName,
-          logoUrl: data.logoUrl || null,
+          logoUrl,
           workStartTime: data.workStartTime,
           workEndTime: data.workEndTime,
           gracePeriodMinutes: data.gracePeriodMinutes,

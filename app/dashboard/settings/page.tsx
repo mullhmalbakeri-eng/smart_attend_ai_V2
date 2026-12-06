@@ -14,11 +14,28 @@ interface CompanySettings {
   gracePeriodMinutes: number;
 }
 
+const DEFAULT_LOGO_URL = '/logo.png';
+
+/** رابط الشعار: http(s) صالح أو مسار نسبي يبدأ بـ / فقط (لا مسارات Windows/ملفات). الفارغ = الافتراضي */
+function isValidLogoUrlInput(value: string | null): boolean {
+  if (value === null) return true;
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (/[\\\s]/.test(trimmed)) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const [settings, setSettings] = useState<CompanySettings>({
     companyName: '',
-    logoUrl: null,
+    logoUrl: DEFAULT_LOGO_URL,
     workStartTime: '09:00',
     workEndTime: '17:00',
     gracePeriodMinutes: 15
@@ -55,10 +72,11 @@ export default function SettingsPage() {
     };
     loadUser();
 
+    // eslint-disable-next-line react-hooks/immutability -- fetchSettings دالة مُعلنة (hoisted) وتُستدعى داخل effect بعد اكتمال الرندر
     fetchSettings();
   }, [router]);
 
-  const fetchSettings = async () => {
+  async function fetchSettings() {
     try {
       const response = await fetch('/api/company-settings');
       if (response.ok) {
@@ -66,7 +84,7 @@ export default function SettingsPage() {
         if (data.settings) {
           setSettings({
             companyName: data.settings.companyName || '',
-            logoUrl: data.settings.logoUrl || null,
+            logoUrl: data.settings.logoUrl || DEFAULT_LOGO_URL,
             workStartTime: data.settings.workStartTime || '09:00',
             workEndTime: data.settings.workEndTime || '17:00',
             gracePeriodMinutes: data.settings.gracePeriodMinutes || 15
@@ -78,7 +96,7 @@ export default function SettingsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   const handleSave = async () => {
     setSaving(true);
@@ -93,9 +111,17 @@ export default function SettingsPage() {
         return;
       }
 
+      if (!isValidLogoUrlInput(settings.logoUrl)) {
+        setMessage({
+          type: 'error',
+          text: 'رابط الشعار غير صالح: يجب أن يكون رابط http(s) أو مساراً نسبياً يبدأ بـ /',
+        });
+        return;
+      }
+
       const payload = {
         companyName: settings.companyName.trim(),
-        logoUrl: settings.logoUrl,
+        logoUrl: settings.logoUrl?.trim() ? settings.logoUrl.trim() : DEFAULT_LOGO_URL,
         workStartTime: settings.workStartTime,
         workEndTime: settings.workEndTime,
         gracePeriodMinutes: parseInt(settings.gracePeriodMinutes.toString())
@@ -283,7 +309,7 @@ export default function SettingsPage() {
                     value={settings.logoUrl || ''}
                     onChange={(e) => setSettings({ ...settings, logoUrl: e.target.value || null })}
                     className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    placeholder="https://example.com/logo.png"
+                    placeholder="/logo.png أو https://example.com/logo.png"
                   />
                 </div>
               </div>
