@@ -142,21 +142,51 @@ export default function DynamicScanner({
   useEffect(() => {
     if (!mounted) return;
 
-    // Initial fetch — جلب خارجي عند التحميل: fetchToken يضبط حالة التحميل قبل الطلب عمداً
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchToken();
-
     if (isScreen) {
-      // وضع الشاشة العامة: لا طلبات إحصائيات إطلاقاً من هذه الصفحة
-      fetchCompanyInfo();
+      // وضع الشاشة العامة: لا طلبات إحصائيات إطلاقاً من هذه الصفحة.
+      // رابط التفعيل ?screen=TOKEN يُستعمل مرة واحدة: يُستبدل بكوكي httpOnly
+      // ثم يُحذف المعامل من الشريط (history.replaceState) فلا يعاد استعماله.
+      let disposed = false;
       const clockInterval = setInterval(() => setNow(new Date()), 1000);
-      const tokenInterval = setInterval(fetchToken, 10000);
+      let tokenInterval: ReturnType<typeof setInterval> | null = null;
+      (async () => {
+        const linkToken = getScreenToken();
+        if (linkToken) {
+          try {
+            const exchangeRes = await fetch('/api/attendance/screen-token/exchange', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-screen-token': linkToken },
+              body: JSON.stringify({ token: linkToken }),
+            });
+            if (disposed) return;
+            if (!exchangeRes.ok) {
+              setTokenError('رابط الشاشة غير صالح أو مستخدم مسبقاً');
+              return;
+            }
+            const url = new URL(window.location.href);
+            url.searchParams.delete('screen');
+            window.history.replaceState({}, '', url.toString());
+          } catch {
+            if (disposed) return;
+            setTokenError('تعذّر تفعيل رابط الشاشة');
+            return;
+          }
+        }
+        if (disposed) return;
+        fetchCompanyInfo();
+        fetchToken();
+        tokenInterval = setInterval(fetchToken, 10000);
+      })();
       return () => {
+        disposed = true;
         clearInterval(clockInterval);
-        clearInterval(tokenInterval);
+        if (tokenInterval) clearInterval(tokenInterval);
       };
     }
 
+    // Initial fetch — جلب خارجي عند التحميل: fetchToken يضبط حالة التحميل قبل الطلب عمداً
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchToken();
     fetchStats();
     const statsInterval = setInterval(fetchStats, 5000);
     const tokenInterval = setInterval(fetchToken, 10000);

@@ -12,9 +12,36 @@ interface CompanySettings {
   workStartTime: string;
   workEndTime: string;
   gracePeriodMinutes: number;
+  screenAllowedIps: string | null;
+}
+
+interface ScreenTokenPublic {
+  id: number;
+  label: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+  lastIp: string | null;
 }
 
 const DEFAULT_LOGO_URL = '/logo.png';
+
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
+/** قائمة الشبكات المسموحة للشاشة: IPv4 أو CIDR مفصولة بفواصل — الفارغ مسموح (يعني الكل) */
+function isValidAllowedIpsInput(value: string | null): boolean {
+  if (value === null) return true;
+  const entries = value.split(/[\s,]+/).map((e) => e.trim()).filter(Boolean);
+  return entries.every((entry) => {
+    const [ipPart, prefixPart] = entry.split('/');
+    if (!IPV4_RE.test(ipPart)) return false;
+    if (prefixPart !== undefined) {
+      if (!/^\d{1,2}$/.test(prefixPart) || Number(prefixPart) > 32) return false;
+    }
+    return true;
+  });
+}
 
 /** رابط الشعار: http(s) صالح أو مسار نسبي يبدأ بـ / فقط (لا مسارات Windows/ملفات). الفارغ = الافتراضي */
 function isValidLogoUrlInput(value: string | null): boolean {
@@ -38,7 +65,8 @@ export default function SettingsPage() {
     logoUrl: DEFAULT_LOGO_URL,
     workStartTime: '09:00',
     workEndTime: '17:00',
-    gracePeriodMinutes: 15
+    gracePeriodMinutes: 15,
+    screenAllowedIps: null
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -47,6 +75,21 @@ export default function SettingsPage() {
   const [screenUrl, setScreenUrl] = useState('');
   const [generatingScreen, setGeneratingScreen] = useState(false);
   const [screenMessage, setScreenMessage] = useState('');
+  const [screenTokens, setScreenTokens] = useState<ScreenTokenPublic[]>([]);
+  const [screenLabel, setScreenLabel] = useState('');
+  const [revokingScreenId, setRevokingScreenId] = useState<number | null>(null);
+
+  const fetchScreenTokens = async () => {
+    try {
+      const res = await fetch('/api/attendance/screen-token');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.tokens)) setScreenTokens(data.tokens);
+      }
+    } catch {
+      // القائمة اختيارية عند التحميل — لا نعطل بقية الإعدادات
+    }
+  };
 
   useEffect(() => {
     const loadUser = async () => {
@@ -61,6 +104,7 @@ export default function SettingsPage() {
             router.push('/dashboard');
             return;
           }
+          fetchScreenTokens();
         } else {
           router.push('/login');
           return;
@@ -87,7 +131,8 @@ export default function SettingsPage() {
             logoUrl: data.settings.logoUrl || DEFAULT_LOGO_URL,
             workStartTime: data.settings.workStartTime || '09:00',
             workEndTime: data.settings.workEndTime || '17:00',
-            gracePeriodMinutes: data.settings.gracePeriodMinutes || 15
+            gracePeriodMinutes: data.settings.gracePeriodMinutes || 15,
+            screenAllowedIps: data.settings.screenAllowedIps || null
           });
         }
       }
@@ -119,12 +164,21 @@ export default function SettingsPage() {
         return;
       }
 
+      if (!isValidAllowedIpsInput(settings.screenAllowedIps)) {
+        setMessage({
+          type: 'error',
+          text: 'قائمة الشبكات المسموحة غير صالحة: يجب عناوين IPv4 أو شبكات CIDR مفصولة بفواصل',
+        });
+        return;
+      }
+
       const payload = {
         companyName: settings.companyName.trim(),
         logoUrl: settings.logoUrl?.trim() ? settings.logoUrl.trim() : DEFAULT_LOGO_URL,
         workStartTime: settings.workStartTime,
         workEndTime: settings.workEndTime,
-        gracePeriodMinutes: parseInt(settings.gracePeriodMinutes.toString())
+        gracePeriodMinutes: parseInt(settings.gracePeriodMinutes.toString()),
+        screenAllowedIps: settings.screenAllowedIps?.trim() ? settings.screenAllowedIps.trim() : ''
       };
 
       console.log('Final payload being sent:', payload);
@@ -198,23 +252,53 @@ export default function SettingsPage() {
     }
   };
 
-  // توليد رابط شاشة العرض العامة (توكن عرض فقط صالح 90 يوماً)
+  // توليد رابط شاشة عرض جديد (توكن عرض فقط صالح 90 يوماً، يُستعمل مرة واحدة ثم كوكي)
   const generateScreenLink = async () => {
     setGeneratingScreen(true);
     setScreenMessage('');
     try {
-      const res = await fetch('/api/attendance/screen-token', { method: 'POST' });
+      const res = await fetch('/api/attendance/screen-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: screenLabel.trim() || null }),
+      });
       const data = await res.json();
       if (!res.ok) {
         setScreenMessage(data.error || 'فشل توليد الرابط');
         return;
       }
       setScreenUrl(data.url);
+      await fetchScreenTokens();
     } catch {
       setScreenMessage('خطأ في الاتصال بالخادم');
     } finally {
       setGeneratingScreen(false);
     }
+  };
+
+  const revokeScreenToken = async (id: number) => {
+    setRevokingScreenId(id);
+    setScreenMessage('');
+    try {
+      const res = await fetch(`/api/attendance/screen-token/${id}`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setScreenMessage(data.error || 'فشل إلغاء التوكن');
+        return;
+      }
+      setScreenMessage('تم إلغاء التوكن — أي استعمال لاحق له سيرفض');
+      await fetchScreenTokens();
+    } catch {
+      setScreenMessage('خطأ في الاتصال بالخادم');
+    } finally {
+      setRevokingScreenId(null);
+    }
+  };
+
+  const screenTokenStatus = (token: ScreenTokenPublic): string => {
+    if (token.revokedAt) return 'ملغى';
+    if (token.expiresAt && new Date(token.expiresAt) <= new Date()) return 'منتهٍ';
+    return 'نشط';
   };
 
   const copyScreenLink = async () => {
@@ -372,17 +456,25 @@ export default function SettingsPage() {
 
               <p className="text-sm text-slate-600 mb-4">
                 يولّد رابطاً بتوكن <strong>عرض فقط</strong> صالح 90 يوماً — افتحه على شاشة العرض مرة واحدة
-                بدل جلسة أدمن تنتهي كل 24 ساعة.
+                بدل جلسة أدمن تنتهي كل 24 ساعة. الرابط يُستعمل مرة واحدة ثم يُستبدل بكوكي على جهاز الشاشة،
+                ويمكن إلغاء أي توكن في أي وقت من القائمة أدناه.
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
+                <input
+                  type="text"
+                  value={screenLabel}
+                  onChange={(e) => setScreenLabel(e.target.value)}
+                  placeholder="اسم اختياري للتوكن (مثال: شاشة الاستقبال)"
+                  className="px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
                 <button
                   onClick={generateScreenLink}
                   disabled={generatingScreen}
                   className="flex items-center gap-2 px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
                 >
                   <Monitor className="w-4 h-4" />
-                  {generatingScreen ? 'جاري التوليد...' : 'توليد رابط شاشة العرض'}
+                  {generatingScreen ? 'جاري التوليد...' : 'توليد رابط جديد'}
                 </button>
 
                 {screenUrl && (
@@ -408,6 +500,63 @@ export default function SettingsPage() {
               {screenMessage && (
                 <p className="text-sm text-slate-500 mt-3">{screenMessage}</p>
               )}
+
+              {/* قائمة توكنات الشاشة */}
+              <div className="mt-6">
+                <h3 className="text-sm font-semibold text-slate-700 mb-2">توكنات الشاشة</h3>
+                {screenTokens.length === 0 ? (
+                  <p className="text-sm text-slate-500">لا توجد توكنات بعد.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {screenTokens.map((token) => (
+                      <li
+                        key={token.id}
+                        className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 rounded-lg px-4 py-3"
+                      >
+                        <div className="text-sm">
+                          <span className="font-medium text-slate-800">
+                            {token.label || `توكن #${token.id}`}
+                          </span>
+                          <span className="text-slate-500">
+                            {' '}
+                            — {new Date(token.createdAt).toLocaleString('ar-EG')} — {screenTokenStatus(token)}
+                            {token.lastIp ? ` — آخر IP: ${token.lastIp}` : ''}
+                          </span>
+                        </div>
+                        {!token.revokedAt && (
+                          <button
+                            onClick={() => revokeScreenToken(token.id)}
+                            disabled={revokingScreenId === token.id}
+                            className="px-4 py-1.5 border border-red-200 text-red-600 rounded-lg hover:bg-red-50 transition-colors disabled:opacity-50 text-sm"
+                          >
+                            {revokingScreenId === token.id ? 'جاري الإلغاء...' : 'إلغاء'}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* شبكات مسموحة اختيارياً لتوليد QR بتوكن الشاشة */}
+              <div className="mt-6">
+                <label className="block text-sm font-medium text-slate-700 mb-2">
+                  شبكات مسموحة للشاشة (اختياري)
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={settings.screenAllowedIps || ''}
+                  onChange={(e) =>
+                    setSettings({ ...settings, screenAllowedIps: e.target.value || null })
+                  }
+                  placeholder="192.168.1.20, 10.0.0.0/24"
+                  className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-left"
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  فارغ = كل الشبكات مسموحة. عناوين IPv4 أو شبكات CIDR مفصولة بفواصل — تُحفظ مع زر حفظ الإعدادات.
+                </p>
+              </div>
             </div>
 
             {/* Warning */}
