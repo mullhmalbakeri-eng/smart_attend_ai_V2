@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import Sidebar from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
@@ -16,25 +16,68 @@ export default function DashboardLayout({
   const [mounted, setMounted] = useState(false);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  // يمنع تكرار الانتقال إلى /login (StrictMode أو إعادة التقييم)
+  const redirectingToLogin = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+
     const loadUser = async () => {
       try {
-        const res = await apiFetch('/api/auth/me');
+        const res = await apiFetch('/api/auth/me', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (cancelled) return;
         if (res.ok) {
           const data = await res.json();
+          if (cancelled) return;
           setUserRole(data.user.role);
-        } else {
-          router.push('/login');
+          setLoadError(null);
+          setMounted(true);
+          return;
         }
+
+        if (res.status === 401) {
+          // مسح الكوكي المعطوب صراحة (قد لا يكون الخادم مسحه في كل المسارات) ثم تحويل مرة واحدة
+          try {
+            await apiFetch('/api/auth/logout', {
+              method: 'POST',
+              signal: AbortSignal.timeout(8000),
+            });
+          } catch {
+            // المسح محاولة أخيرة — التحويل يتم على أي حال
+          }
+          if (cancelled) return;
+          if (!redirectingToLogin.current) {
+            redirectingToLogin.current = true;
+            router.replace('/login');
+          }
+          return;
+        }
+
+        // 500 أو أي خطأ آخر: رسالة واضحة مع إعادة محاولة — لا تحميلاً أبدياً ولا تحويل خاطئ
+        setLoadError('تعذّر التحقق من الجلسة بسبب خطأ من الخادم. حاول مجدداً بعد قليل.');
       } catch {
-        router.push('/login');
+        if (cancelled) return;
+        // انقطاع شبكة أو انتهاء مهلة الـ 8 ثوانٍ
+        setLoadError('تعذّر الاتصال بالخادم للتحقق من الجلسة. تحقق من الاتصال ثم حاول مجدداً.');
       } finally {
-        setMounted(true);
+        clearTimeout(timeoutId);
       }
     };
     loadUser();
-  }, [router]);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [router, loadAttempt]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -48,6 +91,26 @@ export default function DashboardLayout({
   // إخفاء الـ Sidebar تماماً على صفحة الـ scan للموظفين
   const isEmployeeScanPage = pathname === '/dashboard/scan' && 
     userRole?.toUpperCase() !== 'ADMIN';
+
+  if (loadError && !mounted) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-white px-4">
+        <div className="text-center max-w-md">
+          <p className="text-lg font-semibold text-slate-900 mb-2">تعذّر تحميل لوحة التحكم</p>
+          <p className="text-sm text-slate-600 mb-6">{loadError}</p>
+          <button
+            onClick={() => {
+              setLoadError(null);
+              setLoadAttempt((attempt) => attempt + 1);
+            }}
+            className="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!mounted) {
     return (
