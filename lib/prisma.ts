@@ -9,7 +9,8 @@ const databaseUrl = process.env.DATABASE_URL
 export const prisma =
   globalForPrisma.prisma ||
   new PrismaClient({
-    log: ['query'], // To see what's happening in the terminal
+    // سجل الاستعلامات مطفأ افتراضياً (يغرق الـ terminal) — فعّله بـ DEBUG_PRISMA=1 عند الحاجة
+    log: process.env.DEBUG_PRISMA === '1' ? ['query'] : [],
     ...(databaseUrl ? { datasources: { db: { url: databaseUrl } } } : {}),
   })
 
