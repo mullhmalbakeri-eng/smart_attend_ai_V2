@@ -73,14 +73,29 @@ export async function touchScreenToken(rowId: number, ip: string | null): Promis
 }
 
 // ── IP المسموح ───────────────────────────────────────────────────────────────
+/**
+ * عنوان IP العميل لأغراض قائمة الشاشة المسموحة.
+ *
+ * لا نثق برؤوس البروكسي المُرسلة من العميل إلا عند ضبط TRUSTED_PROXY_HEADER
+ * في بيئة الخادم (اسم الرأس الذي يضعه البروكسي الموثوق نفسه، مثل
+ * cf-connecting-ip عند Cloudflare أو x-forwarded-for عند بروكسي معروف):
+ * عندها يُقرأ أول قيمة من ذلك الرأس فقط.
+ *
+ * بدون هذا الإعداد: تُتجاهل رؤوس البروكسي كلها ويكون الناتج null.
+ * السبب: X-Forwarded-For الذي يرسله العميل يصلنا كما هو بلا أي إضافة من الخادم
+ * (تم التحقق حياً: رأس واحد مزيّف بعنوان القائمة اجتاز الفحص بمنطق "آخر قفزة")،
+ * وrequest.ip غير متوفر في الاستضافة الذاتية — فلا توجد طريقة موثوقة لقراءة
+ * عنوان الاتصال الفعلي من الرؤوس. الناتج null يعني رفضاً آمناً (fail-closed)
+ * عند وجود قائمة سماح؛ ولتفعيل القائمة فعلياً اضبط TRUSTED_PROXY_HEADER.
+ */
 export function getClientIp(headers: Headers): string | null {
-  const forwardedFor = headers.get('x-forwarded-for');
-  if (forwardedFor) {
-    const first = forwardedFor.split(',')[0]?.trim();
+  const trustedHeader = process.env.TRUSTED_PROXY_HEADER?.trim().toLowerCase();
+  if (!trustedHeader) return null;
+  const value = headers.get(trustedHeader);
+  if (value) {
+    const first = value.split(',')[0]?.trim();
     if (first) return normalizeIp(first);
   }
-  const realIp = headers.get('x-real-ip')?.trim();
-  if (realIp) return normalizeIp(realIp);
   return null;
 }
 
