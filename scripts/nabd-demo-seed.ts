@@ -33,6 +33,9 @@ const GRADUAL_START_INDEX = WORKDAY_COUNT - 25; // آخر 25 يوم عمل = 5 �
 const GRADUAL_EMPLOYEE_INDEX = 1; // موظف غير حساب الأدمن
 // انجراف فعلي تدريجي: +1.5 دقيقة لكل يوم عمل خلال آخر 25 يوم عمل (يصل إلى +36 دقيقة)
 const GRADUAL_DRIFT_MIN_PER_DAY = 1.5;
+// موظف مستقر (غير المتدرج) يصل في آخر يوم عمل وحده بعد نمطه بحوالي 45 دقيقة (بيانات ديمو فقط)
+const SPIKE_EMPLOYEE_INDEX = 2;
+const SPIKE_LAST_DAY_MINUTES = 45;
 
 // حساب الأدمن المعروف — في نسخة الديمو فقط
 const ADMIN_EMAIL = 'admin-demo@example.com';
@@ -229,6 +232,11 @@ async function main() {
           // (تراكم يومي حقيقي: اليوم الأول +0 ثم +1.5، +3، … حتى +36 في اليوم الأخير)
           if (empIdx === GRADUAL_EMPLOYEE_INDEX && dayIdx >= GRADUAL_START_INDEX) {
             arrival += (dayIdx - GRADUAL_START_INDEX) * GRADUAL_DRIFT_MIN_PER_DAY;
+          }
+
+          // موظف مستقر آخر: لا انحراف إطلاقاً إلا في آخر يوم عمل (+45 دقيقة لمرة واحدة)
+          if (empIdx === SPIKE_EMPLOYEE_INDEX && dayIdx === WORKDAY_COUNT - 1) {
+            arrival += SPIKE_LAST_DAY_MINUTES;
           }
         }
 
