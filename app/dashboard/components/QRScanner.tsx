@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { useToast } from "@/components/ui/toast";
 import { apiFetch } from "@/lib/fetcher";
@@ -11,6 +11,21 @@ interface QRScannerProps {
 export default function QRScanner({ onScanSuccess }: QRScannerProps) {
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
   const { addToast } = useToast();
+  // الكاميرا لا تُفتح عند التحميل أبداً — فقط عند ضغطة زر المستخدم (startCamera)
+  const [started, setStarted] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+
+  const startCamera = async () => {
+    setCameraError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      stream.getTracks().forEach((track) => track.stop());
+      setStarted(true);
+    } catch {
+      // صامت في الكونسول: الرفض يُعرض نصاً للمستخدم فقط (بلا NotAllowedError مطبوع)
+      setCameraError('تعذّر فتح الكاميرا — تحقق من إذن الكاميرا في المتصفح ثم حاول مجدداً');
+    }
+  };
 
   // Function to play success beep sound
   const playSuccessBeep = () => {
@@ -31,8 +46,8 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
       
       oscillator.start(audioContext.currentTime);
       oscillator.stop(audioContext.currentTime + 0.2);
-    } catch (error) {
-      console.error("Error playing success sound:", error);
+    } catch {
+      // صامت: فشل الصوت لا يجب أن يظهر خطأ في الكونسول
     }
   };
 
@@ -55,8 +70,8 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
       
       oscillator.start(audioContext.currentTime);
       oscillator.stop(audioContext.currentTime + 0.15);
-    } catch (error) {
-      console.error("Error playing error sound:", error);
+    } catch {
+      // صامت: فشل الصوت لا يجب أن يظهر خطأ في الكونسول
     }
   };
 
@@ -72,6 +87,8 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
   };
 
   useEffect(() => {
+    // لا يُنشأ الماسح قبل ضغطة زر فتح الكاميرا (لا طلب إذن عند التحميل)
+    if (!started) return;
     // Prevent multiple scanner instances
     if (scannerRef.current) return;
 
@@ -161,13 +178,15 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
     return () => {
       if (scannerRef.current) {
         try {
-          scannerRef.current.clear().catch((err: unknown) => console.error("Scanner cleanup failed", err));
-        } catch (err) {
-          console.error("Scanner cleanup failed", err);
+          scannerRef.current.clear().catch(() => {
+            // صامت: أخطاء الإيقاف لا تظهر في الكونسول
+          });
+        } catch {
+          // صامت
         }
       }
     };
-  }, [addToast, onScanSuccess]);
+  }, [addToast, onScanSuccess, started]);
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-6">
@@ -181,6 +200,17 @@ export default function QRScanner({ onScanSuccess }: QRScannerProps) {
             <div className="w-32 h-32 border-2 border-emerald-400 rounded-lg opacity-50"></div>
           </div>
         </div>
+        {!started && (
+          <div className="mt-4 flex flex-col items-center gap-2">
+            <button
+              onClick={startCamera}
+              className="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
+            >
+              تشغيل الكاميرا للمسح
+            </button>
+            {cameraError && <p className="text-sm text-red-600">{cameraError}</p>}
+          </div>
+        )}
         <p className="mt-4 text-slate-500 dark:text-slate-400 text-sm">
           امسح بطاقة هوية الموظف الرسمية
         </p>

@@ -94,6 +94,8 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
   const [notifOpen, setNotifOpen] = useState(false);
   const prevUnreadCount = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // الصوت لا يُشغَّل إلا بعد فتحه بضغطة مستخدم (أول click) — بلا محاولات autoplay ترفضها المتصفحات
+  const audioUnlockedRef = useRef(false);
 
   useEffect(() => {
     const loadUser = async () => {
@@ -118,6 +120,7 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
     audioRef.current = new Audio('/mixkit-correct-answer-tone-2870.wav');
 
     const unlockAudio = () => {
+      audioUnlockedRef.current = true;
       audioRef.current?.play().then(() => {
         audioRef.current?.pause();
         if (audioRef.current) audioRef.current.currentTime = 0;
@@ -137,7 +140,7 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
           const data = await res.json();
           setNotifications(data.notifications);
 
-          if (!isFirstLoad && data.unreadCount > prevUnreadCount.current) {
+          if (!isFirstLoad && data.unreadCount > prevUnreadCount.current && audioUnlockedRef.current) {
             audioRef.current?.play().catch(() => {});
           }
 

@@ -82,8 +82,8 @@ export default function EmployeeScanPage() {
           // Fallback for browsers that don't support permissions API
           setCameraPermission('unknown');
         }
-      } catch (error) {
-        console.error('Error checking camera permission:', error);
+      } catch {
+        // صامت: فحص الإذن استعلامي فقط ولا يجب أن يُظهر خطأ في الكونسول
         setCameraPermission('unknown');
       }
     };
@@ -103,8 +103,8 @@ export default function EmployeeScanPage() {
       stream.getTracks().forEach(track => track.stop());
       setCameraPermission('granted');
       return true;
-    } catch (error) {
-      console.error('Camera permission denied:', error);
+    } catch {
+      // صامت: رفض الإذن حالة متوقعة يعالجها الزر برسالة للمستخدم — بلا خطأ كونسول
       setCameraPermission('denied');
       return false;
     }
@@ -156,6 +156,7 @@ export default function EmployeeScanPage() {
             async (decodedText: string) => {
               setResult(decodedText);
               scanner?.clear();
+              // eslint-disable-next-line react-hooks/immutability -- handleVerify معرّفة كدالة مُعلنة (hoisted) وتُستدعى داخل callback بعد اكتمال الرندر
               handleVerify(decodedText);
             },
             (error: string) => { 
@@ -178,7 +179,7 @@ export default function EmployeeScanPage() {
     };
   }, [isScanning, result, cameraPermission, isMobile]);
 
-  const handleVerify = async (token: string) => {
+  async function handleVerify(token: string) {
     try {
       const res = await apiFetch("/api/attendance/scan", {
         method: "POST",
@@ -236,7 +237,7 @@ export default function EmployeeScanPage() {
       setShowError(true);
       setTimeout(() => setShowError(false), 5000);
     }
-  };
+  }
 
   const handleScan = async () => {
     // Request camera permission before starting scan
