@@ -310,9 +310,23 @@ export type NabdRunResult = {
 /** آخر وقت فحص لكل يوم (تهدئة خفيفة بعد كل مسح) */
 const lastCheckedAt = new Map<string, number>();
 
-/** رسالة الإشعار (ملاحظة وليست اتهاماً) */
-export function buildNabdMessage(lateRatio: number): string {
-  return `لوحظ أن ${formatPercent(lateRatio)}% من الفريق تأخروا اليوم. هل تعتمده يوماً استثنائياً؟`;
+/**
+ * صيغة اليوم المعني عربياً بلا فواصل: "الأحد 8 نوفمبر".
+ * تُستخدم في نص الإشعار (وأيضاً للربط النصي المؤقت عند التعليم كمقروء عند الاعتماد/الرفض).
+ */
+export function formatArabicDay(dateKey: string): string {
+  const date = parseDateKey(dateKey);
+  const weekday = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', numberingSystem: 'latn' }).format(date);
+  const day = new Intl.DateTimeFormat('ar-EG', { day: 'numeric', numberingSystem: 'latn' }).format(date);
+  const month = new Intl.DateTimeFormat('ar-EG', { month: 'long', numberingSystem: 'latn' }).format(date);
+  return `${weekday} ${day} ${month}`;
+}
+
+/** رسالة الإشعار (ملاحظة وليست اتهاماً) — تذكر تاريخ اليوم المعني صراحة لا "اليوم" */
+export function buildNabdMessage(lateRatio: number, dateKey?: string): string {
+  const when =
+    dateKey && isValidDateKey(dateKey) ? ` يوم ${formatArabicDay(dateKey)}` : ' اليوم';
+  return `لوحظ أن ${formatPercent(lateRatio)}% من الفريق تأخروا${when}. هل تعتمده يوماً استثنائياً؟`;
 }
 
 /**
@@ -379,21 +393,34 @@ export async function runNabdForDate(
     throw error;
   }
 
-  // إشعار لكل الأدمن — لا قرار تلقائي، الاعتماد قرار بشري
+  // إشعار لكل أدمن مرة واحدة فقط لنفس الحدث (فحص بالتطبيق قبل الإدراج، بلا migration):
+  // إن وُجدت نسخة سابقة لهذا المستلم بنفس النوع والرسالة (نفس اليوم والنسبة) لا تُكرَّر.
   const admins = await prisma.employee.findMany({
     where: { role: 'ADMIN', isActive: true },
     select: { id: true },
   });
   if (admins.length > 0) {
-    const message = buildNabdMessage(evaluation.lateRatio);
-    await prisma.notification.createMany({
-      data: admins.map((admin) => ({
-        userId: admin.id,
+    const message = buildNabdMessage(evaluation.lateRatio, dateKey);
+    const alreadyNotified = await prisma.notification.findMany({
+      where: {
+        userId: { in: admins.map((a) => a.id) },
         type: NABD_NOTIFICATION_TYPE,
         message,
-        link: '/dashboard',
-      })),
+      },
+      select: { userId: true },
     });
+    const alreadyNotifiedIds = new Set(alreadyNotified.map((n) => n.userId));
+    const targets = admins.filter((admin) => !alreadyNotifiedIds.has(admin.id));
+    if (targets.length > 0) {
+      await prisma.notification.createMany({
+        data: targets.map((admin) => ({
+          userId: admin.id,
+          type: NABD_NOTIFICATION_TYPE,
+          message,
+          link: '/dashboard',
+        })),
+      });
+    }
   }
 
   return { date: dateKey, suggested: true, reason: evaluation.reason, evaluation, flag };

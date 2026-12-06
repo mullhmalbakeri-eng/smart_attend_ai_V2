@@ -24,17 +24,48 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'هذا الحساب معطّل' }, { status: 403 });
     }
 
-    const notifications = await prisma.notification.findMany({
-      where: employee.role === 'ADMIN' ? {} : { userId: employee.id },
+    const isAdmin = employee.role === 'ADMIN';
+    const rows = await prisma.notification.findMany({
+      where: isAdmin ? {} : { userId: employee.id },
       orderBy: { createdAt: 'desc' },
-      take: 20,
+      // للأدمن نجلب أكثر ثم ندمج المتطابقات (نفس الحدث وُزع نسخة لكل أدمن)
+      take: isAdmin ? 60 : 20,
     });
 
-    const unreadCount = await prisma.notification.count({
-      where: employee.role === 'ADMIN'
-        ? { read: false }
-        : { userId: employee.id, read: false },
-    });
+    let notifications = rows;
+    let unreadCount: number;
+    if (isAdmin) {
+      // كل أدمن يرى إشعاراته وإشعارات الأدمن العامة مرة واحدة:
+      // ندمج الصفوف المتطابقة (نفس النوع+الرسالة) عبر المستلمين، مع تفضيل نسخته هو عند وجودها.
+      const groups = new Map<
+        string,
+        { rep: (typeof rows)[number]; ownUnread: boolean | null; anyUnread: boolean }
+      >();
+      for (const row of rows) {
+        const key = `${row.type}|${row.message}`;
+        const group = groups.get(key);
+        if (!group) {
+          groups.set(key, {
+            rep: row,
+            ownUnread: row.userId === employee.id ? !row.read : null,
+            anyUnread: !row.read,
+          });
+        } else {
+          group.anyUnread = group.anyUnread || !row.read;
+          if (row.userId === employee.id) {
+            group.rep = row;
+            group.ownUnread = !row.read;
+          }
+        }
+      }
+      const deduped = [...groups.values()].slice(0, 20);
+      notifications = deduped.map((g) => g.rep);
+      unreadCount = deduped.filter((g) => (g.ownUnread ?? g.anyUnread) === true).length;
+    } else {
+      unreadCount = await prisma.notification.count({
+        where: { userId: employee.id, read: false },
+      });
+    }
 
     return NextResponse.json(
       { notifications, unreadCount },

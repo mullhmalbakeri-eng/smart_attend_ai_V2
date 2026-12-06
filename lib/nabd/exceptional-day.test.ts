@@ -4,6 +4,7 @@ import {
   buildNabdMessage,
   computeMinSample,
   evaluateDay,
+  formatArabicDay,
   formatDateKey,
   isWeekend,
   mad,
@@ -226,10 +227,12 @@ test('موظفون نشطون قليلون: الحد الأدنى للعينة �
   assert.equal(evaluation.suggest, false); // 20% < 40%
 });
 
-test('صياغة رسالة الإشعار بالملاحظة لا الاتهام', () => {
-  const message = buildNabdMessage(0.45);
-  assert.equal(message, 'لوحظ أن 45% من الفريق تأخروا اليوم. هل تعتمده يوماً استثنائياً؟');
+test('صياغة رسالة الإشعار بالملاحظة لا الاتهام وتذكر تاريخ اليوم المعني', () => {
+  const message = buildNabdMessage(0.45, '2026-11-08');
+  assert.equal(message, 'لوحظ أن 45% من الفريق تأخروا يوم الأحد 8 نوفمبر. هل تعتمده يوماً استثنائياً؟');
   assert.ok(!message.includes('مخالف'), 'الرسالة ملاحظة وليست اتهاماً');
+  assert.ok(!message.includes('تأخروا اليوم'), 'لا تُستخدم كلمة اليوم بدل التاريخ');
+  assert.equal(formatArabicDay('2026-11-08'), 'الأحد 8 نوفمبر');
 });
 
 test('formatDateKey و isWeekend يعملان على تاريخ مفتاح', () => {

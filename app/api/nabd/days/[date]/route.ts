@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifySession } from '@/lib/auth';
-import { isValidDateKey } from '@/lib/nabd/exceptional-day';
+import { formatArabicDay, isValidDateKey } from '@/lib/nabd/exceptional-day';
 
 async function getAdminSession(request: NextRequest) {
   const authToken = request.cookies.get('auth-token')?.value;
@@ -59,7 +59,19 @@ export async function POST(
       },
     });
 
-    return NextResponse.json({ day: updated });
+    // تعليم إشعارات هذا اليوم كمقروءة عند القرار (اعتماداً كان أم رفضاً).
+    // لا يوجد حقل يربط الإشعار بالتاريخ، فالربط الحالي نصي عبر صيغة التاريخ داخل الرسالة
+    // (نفس formatArabicDay المستخدمة في بناء الرسالة) — الحل البنيوي المقترح لاحقاً:
+    // حقل Notification.dayFlagDate (String?) يُملأ عند الإنشاء ويُستعلم به مباشرة (يحتاج migration وموافقة).
+    const marked = await prisma.notification.updateMany({
+      where: {
+        type: 'NABD_SUGGESTED',
+        message: { contains: formatArabicDay(date) },
+      },
+      data: { read: true },
+    });
+
+    return NextResponse.json({ day: updated, notificationsMarkedRead: marked.count });
   } catch (error) {
     console.error('POST /api/nabd/days/[date] error:', error);
     return NextResponse.json({ error: 'خطأ في تحديث اليوم' }, { status: 500 });
