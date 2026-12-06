@@ -30,7 +30,7 @@ function validateLogoUrl(value: unknown): { ok: true; value: string } | { ok: fa
 
 export async function GET(request: NextRequest) {
   try {
-    // بلا جلسة: لا يُسمح إلا بتوكن شاشة نشط غير ملغى (هيدر أو كوكي) — تحقق قاعدي هنا، لأن الـ middleware يفحص التوقيع فقط
+    // بلا جلسة: لا يُسمح إلا بتوكن شاشة نشط غير ملغى (هيدر أو كوكي) — تحقق قاعدي هنا هو المرجع الوحيد
     const authCookie = request.cookies.get('auth-token')?.value;
     const session = authCookie ? await verifySession(authCookie) : null;
     if (!session) {

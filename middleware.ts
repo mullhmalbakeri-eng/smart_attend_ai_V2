@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySession } from '@/lib/auth';
-import { verifyScreenToken } from '@/lib/screen-token';
 
 const ADMIN_ONLY_DASHBOARD_PATHS = [
   '/dashboard/users',
@@ -52,23 +51,14 @@ export async function middleware(request: NextRequest) {
     }
 
     if (!session) {
-      // شاشة العرض العامة: توكن مخصص (هيدر أو كوكي httpOnly بعد الاستبدال) بدل جلسة أدمن.
-      // الـ middleware يتحقق من التوقيع فقط؛ الإلغاء/الانتهاء/التدوير يفحصه الراوتر من القاعدة.
-      const screenToken =
-        request.headers.get('x-screen-token') ?? request.cookies.get('screen-token')?.value;
-      if (
-        request.method === 'GET' &&
-        DISPLAY_SCREEN_API_PATHS.has(pathname) &&
-        (await verifyScreenToken(screenToken))
-      ) {
-        return NextResponse.next();
-      }
-      // استبدال رابط الشاشة مرة واحدة: POST وحيد مسموح بالتوكن قبل وجود الكوكي
-      if (
+      // مسارات الشاشة العامة تمر إلى الراوتر فقط؛ الراوتر يتحقق من التوكن في القاعدة
+      // (هاش + إلغاء + انتهاء). لا يوجد أي قبول بالتوقيع وحده (توكنات JWT قديمة بلا صف مستحيلة).
+      const isScreenGet =
+        request.method === 'GET' && DISPLAY_SCREEN_API_PATHS.has(pathname);
+      const isScreenExchange =
         request.method === 'POST' &&
-        pathname === '/api/attendance/screen-token/exchange' &&
-        (await verifyScreenToken(screenToken))
-      ) {
+        pathname === '/api/attendance/screen-token/exchange';
+      if (isScreenGet || isScreenExchange) {
         return NextResponse.next();
       }
       return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
