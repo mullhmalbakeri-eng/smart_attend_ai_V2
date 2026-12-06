@@ -6,6 +6,7 @@ import { Users, UserCheck, ClipboardCheck, Plus, FileText, Activity, RefreshCw }
 import useSWR from 'swr';
 import NabdPulseCard from "./components/NabdPulseCard";
 import NabdRhythmCard from "./components/NabdRhythmCard";
+import NabdDriftCard from "./components/NabdDriftCard";
 
 const fetcher = (url: string) => fetch(url).then(res => res.json());
 
@@ -161,6 +162,9 @@ export default function Dashboard() {
 
       {/* نبض — الطبقة الثانية: إيقاع الموظف الشخصي (للأدمن) */}
       <NabdRhythmCard />
+
+      {/* نبض — الطبقة الثالثة: ملاحظات مبكرة (للأدمن) */}
+      <NabdDriftCard />
 
       {/* Quick Actions Section */}
       <div className="mt-10">

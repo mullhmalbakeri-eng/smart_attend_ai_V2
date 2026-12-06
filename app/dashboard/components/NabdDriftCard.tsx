@@ -1,0 +1,106 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { TrendingUp } from "lucide-react";
+
+// بطاقة "ملاحظات مبكرة" (نبض — الطبقة الثالثة): تغيّر هادئ في وسيط وصول الموظف
+// خلال الأسبوعين الماضيين مقابل الشهر الذي قبله، بعد تعديل أثر الفريق.
+// للمدير فقط — تختفي بصمت لغير الأدمن (403). صياغة رعائية بلا ألوان حمراء.
+
+interface DriftNote {
+  employeeId: number;
+  employeeName: string;
+  date: string;
+  medianPrior: number | null;
+  medianRecent: number | null;
+  medianPriorTime: string | null;
+  medianRecentTime: string | null;
+  adjShiftMinutes: number | null;
+}
+
+interface DriftPayload {
+  date: string | null;
+  notes: DriftNote[];
+  summary: {
+    evaluated: number;
+    insufficient: number;
+    teamDriftUsed: boolean;
+  };
+}
+
+export default function NabdDriftCard() {
+  const [data, setData] = useState<DriftPayload | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/nabd/drift", { cache: "no-store" });
+        if (cancelled) return;
+        if (res.status === 401 || res.status === 403) {
+          setVisible(false);
+          return;
+        }
+        if (!res.ok) return;
+        const json: DriftPayload = await res.json();
+        if (cancelled) return;
+        setData(json);
+        setVisible(true);
+      } catch {
+        // صامت: لا نعرض بطاقتك لغير الأدمن
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!visible || !data) return null;
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 mb-8">
+      <div className="flex items-center gap-3 mb-1">
+        <div className="w-10 h-10 bg-teal-50 rounded-xl flex items-center justify-center">
+          <TrendingUp className="w-5 h-5 text-teal-600" />
+        </div>
+        <div>
+          <h2 className="text-lg font-bold text-[#1e293b]">ملاحظات مبكرة</h2>
+          <p className="text-xs text-slate-500">
+            تغيّر هادئ في وقت الوصول خلال الأسبوعين الماضيين — للمدير فقط
+          </p>
+        </div>
+      </div>
+
+      {data.date && (
+        <p className="mt-3 text-xs text-slate-500">
+          آخر يوم مُقيَّم: <span dir="ltr">{data.date}</span>
+        </p>
+      )}
+
+      {data.notes.length === 0 ? (
+        <p className="mt-4 text-sm text-slate-600">لا تغيّرات ملحوظة في إيقاع الفريق.</p>
+      ) : (
+        <ul className="mt-4 space-y-3">
+          {data.notes.map((note) => (
+            <li
+              key={note.employeeId}
+              className="text-sm text-slate-700 bg-slate-50 rounded-lg px-4 py-3"
+            >
+              لوحظ تغيّر هادئ في وقت وصول{" "}
+              <span className="font-semibold text-slate-800">{note.employeeName}</span> خلال
+              الأسبوعين الماضيين
+              {note.medianPriorTime && note.medianRecentTime && (
+                <>
+                  : من حوالي <span dir="ltr">{note.medianPriorTime}</span> إلى حوالي{" "}
+                  <span dir="ltr">{note.medianRecentTime}</span>
+                </>
+              )}
+              . ربما يستحق سؤالاً ودياً.
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
