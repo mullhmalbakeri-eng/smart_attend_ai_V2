@@ -49,6 +49,7 @@ next-env.d.ts
 *.db
 prisma/dev.db
 *.exe
+cloudflared.exe
 *.zip
 structure.txt
 ngrok-*.txt
