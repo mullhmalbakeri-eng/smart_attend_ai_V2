@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { getAttendanceSettings, computeAttendanceStatus, type AttendanceSettings } from "@/lib/attendance-logic";
+import { verifySession } from "@/lib/auth";
 import { formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
 import { formatArabicDateShort, formatClockTime } from "@/lib/format";
 
@@ -40,7 +41,8 @@ export interface DayAttendanceSummary {
 async function computeDaySummary(
   day: Date,
   settings: AttendanceSettings,
-  includeBuckets: boolean
+  includeBuckets: boolean,
+  scopeEmployeeIds?: number[]
 ): Promise<DayAttendanceSummary> {
   const start = new Date(day);
   start.setHours(0, 0, 0, 0);
@@ -49,7 +51,10 @@ async function computeDaySummary(
   const dateKey = formatDateKey(start);
 
   const [activeEmployees, ins, outs, flag, leaves] = await Promise.all([
-    prisma.employee.findMany({ where: { isActive: true }, select: { id: true } }),
+    prisma.employee.findMany({
+      where: { isActive: true, ...(scopeEmployeeIds ? { id: { in: scopeEmployeeIds } } : {}) },
+      select: { id: true },
+    }),
     prisma.attendance.findMany({
       where: { timestamp: { gte: start, lt: end }, type: 'IN' },
       select: { employeeId: true, timestamp: true },
@@ -168,11 +173,20 @@ export async function GET(request: NextRequest) {
     const nextDay = new Date(targetDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
+    // الملكية: غير المدير يرى سجلاته هو فقط (معامل employeeId يُتجاهل له عمداً)
+    const session = request.cookies.get('auth-token')?.value
+      ? await verifySession(request.cookies.get('auth-token')!.value)
+      : null;
+    const isAdminSession = session?.role?.toUpperCase() === 'ADMIN';
+    const ownScopeIds = !isAdminSession && session ? [session.id] : undefined;
+
     const whereClause: Prisma.AttendanceWhereInput = {
       timestamp: { gte: targetDate, lt: nextDay }
     };
 
-    if (employeeId) {
+    if (ownScopeIds) {
+      whereClause.employeeId = ownScopeIds[0];
+    } else if (employeeId) {
       whereClause.employeeId = parseInt(employeeId);
     }
 
@@ -229,9 +243,9 @@ export async function GET(request: NextRequest) {
     });
 
     // ملخص لكل موظف من أول دخول IN فقط (لا عدّ مزدوج للخروج في "في الوقت")
-    const currentSummary = await computeDaySummary(targetDate, settings, true);
+    const currentSummary = await computeDaySummary(targetDate, settings, true, ownScopeIds);
     const prevDate = previousWorkday(targetDate);
-    const previousSummary = await computeDaySummary(prevDate, settings, false);
+    const previousSummary = await computeDaySummary(prevDate, settings, false, ownScopeIds);
 
     const summary = {
       ...currentSummary,
@@ -260,8 +274,18 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    // إنشاء يدوي للحضور: للمدير فقط — الموظف يسجّل حضوره عبر /api/attendance/scan بهويته من الجلسة
+    const authToken = request.cookies.get('auth-token')?.value;
+    const session = authToken ? await verifySession(authToken) : null;
+    if (!session) {
+      return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+    }
+    if (session.role?.toUpperCase() !== 'ADMIN') {
+      return NextResponse.json({ error: 'غير مصرح لك بهذا الإجراء' }, { status: 403 });
+    }
+
     const body = await request.json();
-    const { employeeId, type, status } = body;
+    const { employeeId, type } = body;
 
     if (!employeeId || !type) {
       return NextResponse.json(
@@ -282,12 +306,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'هذا الحساب معطّل' }, { status: 403 });
     }
 
+    // الوقت والحالة من الخادم دائماً — تُتجاهل أي قيم مرسلة من العميل
+    const now = new Date();
+    const computedStatus = computeAttendanceStatus(type as 'IN' | 'OUT', now, await getAttendanceSettings());
     const attendance = await prisma.attendance.create({
       data: {
         employeeId: parseInt(employeeId),
         type: type as 'IN' | 'OUT',
-        status: status || 'ON_TIME',
-        date: new Date()
+        status: computedStatus,
+        date: now
       },
       include: {
         employee: {
