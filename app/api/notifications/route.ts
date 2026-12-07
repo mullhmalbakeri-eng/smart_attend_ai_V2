@@ -24,48 +24,23 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'هذا الحساب معطّل' }, { status: 403 });
     }
 
-    const isAdmin = employee.role === 'ADMIN';
+    // كل مستخدم (حتى الأدمن) يرى إشعاراته هو فقط حسب معرّف المستلم — بلا استثناء للأدمن.
+    // إشعارات المدراء العامة تُنشأ أصلاً بصف لكل مدير (userId مختلف)، فكل مدير يرى نسخته هو.
     const rows = await prisma.notification.findMany({
-      where: isAdmin ? {} : { userId: employee.id },
+      where: { userId: employee.id },
       orderBy: { createdAt: 'desc' },
-      // للأدمن نجلب أكثر ثم ندمج المتطابقات (نفس الحدث وُزع نسخة لكل أدمن)
-      take: isAdmin ? 60 : 20,
+      take: 60,
     });
 
-    let notifications = rows;
-    let unreadCount: number;
-    if (isAdmin) {
-      // كل أدمن يرى إشعاراته وإشعارات الأدمن العامة مرة واحدة:
-      // ندمج الصفوف المتطابقة (نفس النوع+الرسالة) عبر المستلمين، مع تفضيل نسخته هو عند وجودها.
-      const groups = new Map<
-        string,
-        { rep: (typeof rows)[number]; ownUnread: boolean | null; anyUnread: boolean }
-      >();
-      for (const row of rows) {
-        const key = `${row.type}|${row.message}`;
-        const group = groups.get(key);
-        if (!group) {
-          groups.set(key, {
-            rep: row,
-            ownUnread: row.userId === employee.id ? !row.read : null,
-            anyUnread: !row.read,
-          });
-        } else {
-          group.anyUnread = group.anyUnread || !row.read;
-          if (row.userId === employee.id) {
-            group.rep = row;
-            group.ownUnread = !row.read;
-          }
-        }
-      }
-      const deduped = [...groups.values()].slice(0, 20);
-      notifications = deduped.map((g) => g.rep);
-      unreadCount = deduped.filter((g) => (g.ownUnread ?? g.anyUnread) === true).length;
-    } else {
-      unreadCount = await prisma.notification.count({
-        where: { userId: employee.id, read: false },
-      });
-    }
+    // دمج أي تكرار موروث لنفس الحدث عند نفس المستلم (نفس النوع+الرسالة): يبقى الأحدث ظاهراً مرة واحدة
+    const seen = new Set<string>();
+    const notifications = rows.filter((row) => {
+      const key = `${row.type}|${row.message}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 20);
+    const unreadCount = notifications.filter((n) => !n.read).length;
 
     return NextResponse.json(
       { notifications, unreadCount },
@@ -94,7 +69,8 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { id, markAll } = await request.json();
-    const scope = employee.role === 'ADMIN' ? {} : { userId: employee.id };
+    // تعليم المقروء مقيد دائماً بصاحب الإشعارات نفسه — حتى الأدمن لا يمس إشعارات غيره
+    const scope = { userId: employee.id };
 
     if (markAll) {
       await prisma.notification.updateMany({
