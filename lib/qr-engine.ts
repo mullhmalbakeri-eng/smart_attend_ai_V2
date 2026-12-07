@@ -67,15 +67,36 @@ export async function generateQRToken(employeeId: number): Promise<string> {
  * @returns Decoded payload or null if invalid
  */
 export function verifyQRToken(token: string): QRSignedPayload | null {
+  const result = verifyQRTokenWithReason(token);
+  return result.payload;
+}
+
+export type QRRejectReason = 'expired' | 'bad_signature' | 'malformed' | 'other';
+
+/**
+ * تحقق مع تصنيف سبب الرفض (لسجل الخادم ورسائل العميل المفهومة) — بلا طباعة التوكن أبداً.
+ * expired: انتهاء الصلاحية | bad_signature: توقيع خاطئ | malformed: صيغة خاطئة | other: غير ذلك
+ */
+export function verifyQRTokenWithReason(
+  token: string
+): { payload: QRSignedPayload; reason?: undefined } | { payload: null; reason: QRRejectReason } {
   try {
     const decoded = jwt.verify(token, QR_SECRET, {
       algorithms: ['HS256']
     }) as QRSignedPayload;
-    
-    return decoded;
+
+    return { payload: decoded };
   } catch (error) {
-    console.error('QR Token verification failed:', error);
-    return null;
+    const err = error as { name?: string; message?: string };
+    if (err.name === 'TokenExpiredError') return { payload: null, reason: 'expired' };
+    if (err.name === 'JsonWebTokenError') {
+      const message = err.message ?? '';
+      if (message === 'invalid signature') return { payload: null, reason: 'bad_signature' };
+      if (message.includes('jwt malformed') || message === 'invalid token') {
+        return { payload: null, reason: 'malformed' };
+      }
+    }
+    return { payload: null, reason: 'other' };
   }
 }
 

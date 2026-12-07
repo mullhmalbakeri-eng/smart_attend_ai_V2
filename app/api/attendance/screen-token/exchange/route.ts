@@ -38,9 +38,11 @@ export async function POST(request: NextRequest) {
     const maxAgeSeconds = row.expiresAt
       ? Math.max(0, Math.floor((row.expiresAt.getTime() - Date.now()) / 1000))
       : 90 * 24 * 60 * 60;
+    // Secure فقط على HTTPS فعلياً (مباشر أو عبر بروكسي موثوق) — على http (رابط خارجي محلي)
+    // يرفض المتصفح الكوكي الآمن فينقطع الاستبدال وتبقى الشاشة بلا اعتماد.
     const secure =
-      request.headers.get('x-forwarded-proto') === 'https' ||
-      process.env.NODE_ENV === 'production';
+      request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() === 'https' ||
+      request.url.startsWith('https://');
 
     const response = NextResponse.json(
       { success: true },

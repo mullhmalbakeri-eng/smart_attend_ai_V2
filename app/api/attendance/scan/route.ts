@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { verifySession } from "@/lib/auth";
-import { verifyQRToken } from "@/lib/qr-engine";
+import { verifyQRTokenWithReason, type QRRejectReason } from "@/lib/qr-engine";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 import { runNabdForDate, formatDateKey } from "@/lib/nabd/exceptional-day";
 
@@ -22,11 +22,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Token is required" }, { status: 400 });
     }
 
-    // تحقق من الـ token JWT (يتضمن التحقق من الانتهاء)
-    const decoded = verifyQRToken(token);
-    if (!decoded) {
-      return NextResponse.json({ error: "QR منتهي الصلاحية أو غير صالح" }, { status: 401 });
+    // تحقق من الـ token JWT (يتضمن التحقق من الانتهاء) — التحقق بساعة الخادم دائماً
+    const verified = verifyQRTokenWithReason(token);
+    if (!verified.payload) {
+      const reason: QRRejectReason = verified.reason ?? 'other';
+      // سجل سبب الرفض فقط — لا يُطبع التوكن نفسه أبداً
+      console.warn(`[qr-scan] rejected reason=${reason}`);
+      const messages: Record<QRRejectReason, string> = {
+        expired: 'انتهت صلاحية الرمز — امسح الرمز الجديد المعروض على الشاشة',
+        bad_signature: 'الكود غير صالح — تأكد من مسح رمز الشاشة كاملاً دون اهتزاز',
+        malformed: 'رمز غير مقروء — وجّه الكاميرا نحو رمز الشاشة كاملاً',
+        other: 'تعذّر التحقق من الرمز — حاول مجدداً',
+      };
+      return NextResponse.json({ error: messages[reason], reason }, { status: 401 });
     }
+    const decoded = verified.payload;
 
     // تحقق إذا كان token من الشاشة العامة (live-monitor)
     let dbToken = null;
