@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifySession } from '@/lib/auth';
+import { countWorkdaysInclusive, parseLocalDateInput } from '@/lib/leave-days';
 
 const VALID_TYPES = ['ANNUAL', 'SICK', 'EMERGENCY', 'UNPAID'];
 
@@ -10,17 +11,13 @@ async function getSession(request: NextRequest) {
   return verifySession(authToken);
 }
 
-function daysBetween(start: Date, end: Date): number {
-  return Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-}
-
-// مجموع أيام طلبات ANNUAL المعلّقة (PENDING) — تُخصم من الرصيد عند الطلب
+// مجموع أيام العمل لطلبات ANNUAL المعلّقة (PENDING) — تُخصم من الرصيد عند الطلب
 async function getPendingAnnualDays(employeeId: number): Promise<number> {
   const pending = await prisma.leaveRequest.findMany({
     where: { employeeId, type: 'ANNUAL', status: 'PENDING' },
     select: { startDate: true, endDate: true },
   });
-  return pending.reduce((sum, leave) => sum + daysBetween(leave.startDate, leave.endDate), 0);
+  return pending.reduce((sum, leave) => sum + countWorkdaysInclusive(leave.startDate, leave.endDate), 0);
 }
 
 // GET /api/leaves
@@ -99,14 +96,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'نوع الإجازة غير صحيح' }, { status: 400 });
     }
 
-    const start = new Date(startDate);
-    const end = new Date(endDate);
+    // تواريخ YYYY-MM-DD تُبنى محلياً بلا انزياح UTC
+    const start = parseLocalDateInput(startDate);
+    const end = parseLocalDateInput(endDate);
 
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+    if (!start || !end) {
       return NextResponse.json({ error: 'تاريخ غير صحيح' }, { status: 400 });
     }
     if (start > end) {
       return NextResponse.json({ error: 'تاريخ البداية يجب أن يكون قبل تاريخ النهاية' }, { status: 400 });
+    }
+
+    // الإجازة السنوية تُحسب وتُخصم بأيام العمل فقط (الأحد–الخميس)، وتُرفض بلا أي يوم عمل
+    const requestedWorkdays = countWorkdaysInclusive(start, end);
+    if (type === 'ANNUAL' && requestedWorkdays === 0) {
+      return NextResponse.json(
+        { error: 'الفترة لا تتضمن أيام عمل (الجمعة والسبت عطلة)' },
+        { status: 400 }
+      );
     }
 
     const overlapping = await prisma.leaveRequest.findFirst({
@@ -121,15 +128,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'يوجد طلب إجازة آخر متداخل مع هذه الفترة' }, { status: 409 });
     }
 
-    const requestedDays = daysBetween(start, end);
-
     if (type === 'ANNUAL') {
       const pendingAnnualDays = await getPendingAnnualDays(employee.id);
       const available = Math.max(0, employee.annualLeaveBalance - pendingAnnualDays);
-      if (requestedDays > available) {
+      if (requestedWorkdays > available) {
         return NextResponse.json(
           {
-            error: `رصيد الإجازات السنوية غير كافٍ (المتاح: ${available} يوم، المطلوب: ${requestedDays} يوم${
+            error: `رصيد الإجازات السنوية غير كافٍ (المتاح: ${available} يوم، المطلوب: ${requestedWorkdays} يوم${
               pendingAnnualDays > 0 ? `، محجوز مسبقاً لطلبات معلّقة: ${pendingAnnualDays} يوم` : ''
             })`,
           },

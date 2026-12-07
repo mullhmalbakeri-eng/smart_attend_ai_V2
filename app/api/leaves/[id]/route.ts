@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifySession } from '@/lib/auth';
+import { countWorkdaysInclusive } from '@/lib/leave-days';
 
 async function getSession(request: NextRequest) {
   const authToken = request.cookies.get('auth-token')?.value;
@@ -49,7 +50,8 @@ export async function PATCH(
       return NextResponse.json({ error: 'تمت مراجعة هذا الطلب مسبقاً' }, { status: 409 });
     }
 
-    const requestedDays = Math.floor((leave.endDate.getTime() - leave.startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    // الخصم بأيام العمل فقط (الأحد–الخميس) — لا يُعاد حساب إجازات معتمدة سلفاً
+    const requestedDays = countWorkdaysInclusive(leave.startDate, leave.endDate);
 
     const updated = await prisma.$transaction(async (tx) => {
       const updatedLeave = await tx.leaveRequest.update({
