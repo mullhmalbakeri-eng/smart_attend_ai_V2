@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { CalendarIcon, Filter, Users, Clock, LogIn, LogOut } from "lucide-react";
+import { formatArabicDateShort, formatClockTime } from "@/lib/format";
 
 interface User {
   id: number;
@@ -53,8 +54,8 @@ export default function AttendancePage() {
       userId: user.id,
       name: user.name,
       dept: department,
-      time: new Date().toLocaleTimeString("ar-EG"),
-      date: new Date().toLocaleDateString("en-US"),
+      time: formatClockTime(new Date()),
+      date: formatArabicDateShort(new Date()),
       type,
     };
 

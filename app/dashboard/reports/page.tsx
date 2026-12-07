@@ -17,6 +17,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import { formatArabicDate, formatNumber } from "@/lib/format";
 
 interface AttendanceRecord {
   id: number;
@@ -184,7 +185,7 @@ export default function ReportsPage() {
       const headers = ["اسم الموظف", "البريد الإلكتروني", "القسم", "التاريخ", "الوقت", "نوع الحضور", "الحالة"];
       const csvRows = [
         [companyName],
-        [`تقرير الحضور - ${new Date(selectedDate).toLocaleDateString("ar-SA")}`],
+        [`تقرير الحضور - ${formatArabicDate(selectedDate)}`],
         [],
         headers,
         ...records.map((record) => [
@@ -421,7 +422,7 @@ export default function ReportsPage() {
                 <h2 className="text-2xl font-bold text-slate-900">
                   {companyName}
                 </h2>
-                <p className="text-slate-600">تقرير الحضور اليومي - {new Date(selectedDate).toLocaleDateString('ar-SA')}</p>
+                <p className="text-slate-600">تقرير الحضور اليومي - {formatArabicDate(selectedDate)}</p>
               </div>
             </div>
             <motion.div
@@ -464,13 +465,13 @@ export default function ReportsPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm text-slate-600 mb-1">{card.label}</p>
-                      <p className={`text-3xl font-bold ${card.valueClass}`}>{card.value}</p>
+                      <p className={`text-3xl font-bold ${card.valueClass}`}>{formatNumber(card.value)}</p>
                     </div>
                     <motion.div whileHover={{ rotate: 360 }} transition={{ duration: 0.5 }} className={`w-12 h-12 ${card.iconBg} rounded-xl flex items-center justify-center`}>
                       <Icon className="w-6 h-6 text-white" />
                     </motion.div>
                   </div>
-                  <div className="mt-4"><span className="text-sm text-slate-500">{card.value} من {summary.activeEmployees} موظفاً</span></div>
+                  <div className="mt-4"><span className="text-sm text-slate-500">{formatNumber(card.value)} من {formatNumber(summary.activeEmployees)} موظفاً</span></div>
                 </motion.div>
               );
             })}
@@ -490,13 +491,13 @@ export default function ReportsPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm text-slate-600 mb-1">{card.label}</p>
-                      <p className={`text-3xl font-bold ${card.valueClass}`}>{card.value}</p>
+                      <p className={`text-3xl font-bold ${card.valueClass}`}>{formatNumber(card.value)}</p>
                     </div>
                     <motion.div whileHover={{ rotate: 360 }} transition={{ duration: 0.5 }} className={`w-12 h-12 ${card.iconBg} rounded-xl flex items-center justify-center`}>
                       <Icon className="w-6 h-6 text-white" />
                     </motion.div>
                   </div>
-                  <div className="mt-4"><span className="text-sm text-slate-500">{card.value} من {summary.activeEmployees} موظفاً</span></div>
+                  <div className="mt-4"><span className="text-sm text-slate-500">{formatNumber(card.value)} من {formatNumber(summary.activeEmployees)} موظفاً</span></div>
                 </motion.div>
               );
             })}

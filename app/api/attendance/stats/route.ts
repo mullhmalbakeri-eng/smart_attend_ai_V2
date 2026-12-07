@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 import { formatDateKey } from "@/lib/nabd/exceptional-day";
+import { formatClockTime } from "@/lib/format";
 
 export async function GET() {
   try {
@@ -70,10 +71,7 @@ export async function GET() {
         id: record.id,
         userName: record.employee.name,
         department: record.employee.department?.name || "Unknown",
-        time: record.timestamp.toLocaleTimeString("ar-EG", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
+        time: formatClockTime(record.timestamp),
         type: record.type,
       })),
     };

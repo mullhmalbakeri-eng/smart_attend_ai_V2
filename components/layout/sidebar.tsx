@@ -15,6 +15,7 @@ import {
   Bell
 } from 'lucide-react';
 import { apiFetch } from '@/lib/fetcher';
+import { formatDateTimeArabic } from '@/lib/format';
 
 const menuItems = [
   {
@@ -312,7 +313,7 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
                           <div className={n.read ? 'mr-4' : ''}>
                             <p className="text-sm text-slate-700">{n.message}</p>
                             <p className="text-xs text-slate-400 mt-1">
-                              {new Date(n.createdAt).toLocaleString('ar-EG')}
+                              {formatDateTimeArabic(n.createdAt)}
                             </p>
                           </div>
                         </div>

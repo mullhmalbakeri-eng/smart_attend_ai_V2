@@ -7,6 +7,7 @@ import useSWR from 'swr';
 import NabdPulseCard from "./components/NabdPulseCard";
 import NabdRhythmCard from "./components/NabdRhythmCard";
 import NabdDriftCard from "./components/NabdDriftCard";
+import { formatClockTime, formatNumber } from "@/lib/format";
 
 const fetcher = (url: string) => fetch(url).then(res => res.json());
 
@@ -95,7 +96,7 @@ export default function Dashboard() {
 
       {/* Last Refresh Time */}
       <div className="text-left text-sm text-[#475569] mb-8">
-        آخر تحديث: {lastRefresh.toLocaleTimeString('ar-EG')}
+        آخر تحديث: {formatClockTime(lastRefresh)}
       </div>
 
       {/* Stats Cards */}
@@ -105,7 +106,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">إجمالي الموظفين</p>
               <p className="text-3xl font-bold text-slate-900">
-                {stats?.totalEmployees || 0}
+                {formatNumber(stats?.totalEmployees || 0)}
               </p>
             </div>
             <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center">
@@ -119,7 +120,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">الحضور اليوم</p>
               <p className="text-3xl font-bold text-green-600">
-                {stats?.presentToday || 0}
+                {formatNumber(stats?.presentToday || 0)}
               </p>
             </div>
             <div className="w-12 h-12 bg-green-50 rounded-lg flex items-center justify-center">
@@ -133,7 +134,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">الغياب اليوم</p>
               <p className="text-3xl font-bold text-red-600">
-                {stats?.absentToday || 0}
+                {formatNumber(stats?.absentToday || 0)}
               </p>
             </div>
             <div className="w-12 h-12 bg-red-50 rounded-lg flex items-center justify-center">
@@ -147,7 +148,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">معدل الحضور</p>
               <p className="text-3xl font-bold text-slate-900">
-                {stats?.attendanceToday || 0}%
+                {formatNumber(stats?.attendanceToday || 0)}%
               </p>
             </div>
             <div className="w-12 h-12 bg-amber-50 rounded-lg flex items-center justify-center">

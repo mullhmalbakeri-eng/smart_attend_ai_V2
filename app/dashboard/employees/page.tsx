@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Search, 
@@ -14,6 +14,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { apiFetch } from '@/lib/fetcher';
+import { formatArabicDateShort } from '@/lib/format';
 
 interface Employee {
   id: number;
@@ -43,7 +44,7 @@ interface FormData {
 
 export default function EmployeeDirectory() {
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [filteredEmployees, setFilteredEmployees] = useState<Employee[]>([]);
+
   const [departments, setDepartments] = useState<Department[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
@@ -60,20 +61,12 @@ export default function EmployeeDirectory() {
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
 
-  useEffect(() => {
-    fetchEmployees();
-    fetchDepartments();
-    simulateActiveUsers();
-    checkSystemHealth();
-  }, []);
-
   const fetchEmployees = async () => {
     try {
       setLoading(true);
       const response = await apiFetch('/api/employees');
       const data = await response.json();
       setEmployees(data);
-      setFilteredEmployees(data);
     } catch (error) {
       console.error('Error fetching employees:', error);
     } finally {
@@ -107,13 +100,23 @@ export default function EmployeeDirectory() {
   };
 
   useEffect(() => {
-    const filtered = employees.filter(employee =>
-      employee.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      employee.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      employee.department.name.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-    setFilteredEmployees(filtered);
-  }, [searchTerm, employees]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- جلب خارجي عند التحميل (fetchEmployees يضبط حالة التحميل)
+    fetchEmployees();
+    fetchDepartments();
+    simulateActiveUsers();
+    checkSystemHealth();
+  }, []);
+
+  const filteredEmployees = useMemo(
+    () =>
+      employees.filter(
+        (employee) =>
+          employee.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          employee.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          employee.department.name.toLowerCase().includes(searchTerm.toLowerCase())
+      ),
+    [searchTerm, employees]
+  );
 
   const getInitials = (name: string) => {
     return name.split(' ').map(n => n[0]).join('').toUpperCase();
@@ -144,7 +147,6 @@ export default function EmployeeDirectory() {
 
       const newEmployee = await response.json();
       setEmployees([...employees, newEmployee]);
-      setFilteredEmployees([...filteredEmployees, newEmployee]);
       
       // Reset form
       setFormData({ name: '', email: '', departmentId: '' });
@@ -273,7 +275,7 @@ export default function EmployeeDirectory() {
                     <div className="flex items-center text-sm">
                       <span className="text-slate-400">الانضمام:</span>
                       <span className="text-slate-50 mr-2">
-                        {new Date(employee.createdAt).toLocaleDateString('ar-SA')}
+                        {formatArabicDateShort(employee.createdAt)}
                       </span>
                     </div>
                   </div>

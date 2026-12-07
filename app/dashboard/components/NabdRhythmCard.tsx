@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Clock, HeartPulse } from "lucide-react";
+import { formatDurationMinutes } from "@/lib/format";
 
 // بطاقة "إيقاع الموظف الشخصي" (نبض — الطبقة الثانية): تقارن وصول كل موظف اليوم
 // بنمطه الشخصي بعد تعديل أثر الفريق في ذلك اليوم. للمدير فقط — تختفي بصمت لغير
@@ -166,7 +167,7 @@ export default function NabdRhythmCard() {
                   >
                     <span className="font-semibold text-slate-800">{note.employeeName}</span>{" "}
                     {usingLatestAttendanceDate ? "وصل في آخر يوم حضور" : "وصل اليوم"} قرابة{" "}
-                    {minutesLate} دقيقة بعد موعده المعتاد
+                    {formatDurationMinutes(minutesLate)} بعد موعده المعتاد
                     {note.medianTime && (
                       <> (حوالي <span dir="ltr">{note.medianTime}</span>)</>
                     )}

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Calendar, Clock, CheckCircle, XCircle, AlertCircle, Send } from 'lucide-react';
 import { apiFetch } from '@/lib/fetcher';
+import { formatArabicDateShort } from '@/lib/format';
 
 interface Employee {
   id: number;
@@ -88,6 +89,7 @@ export default function LeavesPage() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- جلب خارجي عند التحميل (loadData يضبط حالة التحميل)
     loadData();
 
     // polling كل 30 ثانية، ويُوقف تماماً عندما يكون التبويب مخفياً
@@ -314,8 +316,8 @@ export default function LeavesPage() {
                       </td>
                     )}
                     <td className="py-3 px-3">{TYPE_LABELS[leave.type] || leave.type}</td>
-                    <td className="py-3 px-3">{new Date(leave.startDate).toLocaleDateString('ar-EG')}</td>
-                    <td className="py-3 px-3">{new Date(leave.endDate).toLocaleDateString('ar-EG')}</td>
+                    <td className="py-3 px-3">{formatArabicDateShort(leave.startDate)}</td>
+                    <td className="py-3 px-3">{formatArabicDateShort(leave.endDate)}</td>
                     <td className="py-3 px-3 text-slate-500">{leave.reason || '—'}</td>
                     <td className="py-3 px-3">
                       <span className={`inline-block px-3 py-1 rounded-full text-xs border ${STATUS_STYLES[leave.status]}`}>

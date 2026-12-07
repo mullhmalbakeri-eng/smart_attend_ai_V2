@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { getAttendanceSettings, computeAttendanceStatus, type AttendanceSettings } from "@/lib/attendance-logic";
 import { formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
+import { formatArabicDateShort, formatClockTime } from "@/lib/format";
 
 function parseHHMMToMinutes(value: string | null | undefined, fallback: number): number {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value ?? '');
@@ -216,8 +217,8 @@ export async function GET(request: NextRequest) {
         status,
         exempt,
         date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
-        time: format(new Date(record.timestamp), 'HH:mm:ss', { locale: arEG }),
-        formattedDate: format(new Date(record.timestamp), 'dd/MM/yyyy', { locale: arEG }),
+        time: formatClockTime(record.timestamp),
+        formattedDate: formatArabicDateShort(record.timestamp),
         statusBadge: {
           text: exempt
             ? 'تأخير مُعفى: يوم استثنائي'

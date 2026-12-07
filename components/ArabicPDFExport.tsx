@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { formatArabicDate } from '@/lib/format';
 
 interface PDFRecord {
   user?: { name?: string; department?: { name?: string } | null } | null;
@@ -117,7 +118,7 @@ export default function ArabicPDFExport({ records, summary, companyName, selecte
             <Page size="A4" style={styles.page}>
               <Text style={styles.header}>{companyName}</Text>
               <Text style={styles.subHeader}>
-                {`تقرير الحضور اليومي - ${new Date(selectedDate).toLocaleDateString('ar-SA')}`}
+                {`تقرير الحضور اليومي - ${formatArabicDate(selectedDate)}`}
               </Text>
 
               {/* Summary */}

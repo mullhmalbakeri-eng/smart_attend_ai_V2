@@ -1,6 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { formatDateKey } from "@/lib/nabd/exceptional-day";
+import { formatClockTime } from "@/lib/format";
 
 export async function GET() {
   try {
@@ -51,7 +52,7 @@ export async function GET() {
         id: String(r.id),
         userName: r.employee?.name || 'غير معروف',
         department: r.employee?.department?.name || '',
-        time: new Date(r.timestamp).toLocaleTimeString('ar-SA'),
+        time: formatClockTime(r.timestamp),
         type: r.type,
         status: r.status
       }))

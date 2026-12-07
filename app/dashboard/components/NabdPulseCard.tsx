@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Activity, CheckCircle, XCircle, Sparkles } from "lucide-react";
+import { formatArabicDate } from "@/lib/format";
 
 // بطاقة "نبض الشركة": تعرض اقتراح اليوم الاستثنائي (اقتراح فقط — لا قرار تلقائي)
 // وآخر 5 أيام معتمدة. للأدمن فقط؛ تختفي بصمت لغير الأدمن (403).
@@ -32,16 +33,7 @@ function formatMinutesShort(minutes: number): string {
 }
 
 function formatDateAr(dateKey: string): string {
-  try {
-    return new Date(dateKey + "T00:00:00").toLocaleDateString("ar-EG", {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-  } catch {
-    return dateKey;
-  }
+  return formatArabicDate(dateKey);
 }
 
 export default function NabdPulseCard() {

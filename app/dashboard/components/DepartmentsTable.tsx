@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Building2, UserCog, Users, Plus, Loader2, X, Edit3, Trash2 } from "lucide-react";
 import { apiFetch } from '@/lib/fetcher';
+import { formatArabicDateShort } from '@/lib/format';
 
 interface Department {
   id: string;
@@ -200,7 +201,7 @@ export default function DepartmentsTable() {
                   </div>
                 </td>
                 <td className="px-6 py-4 text-sm text-gray-500 dark:text-gray-400">
-                  {dept.createdAt ? new Date(dept.createdAt).toLocaleDateString('ar-EG') : 'N/A'}
+                  {dept.createdAt ? formatArabicDateShort(dept.createdAt) : 'N/A'}
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex items-center justify-end gap-2">

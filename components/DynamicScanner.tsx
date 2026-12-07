@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { RefreshCw, Users, UserX, AlertCircle, Activity } from 'lucide-react';
+import { formatArabicDate, formatClockTime } from '@/lib/format';
 
 interface AttendanceStats {
   presentToday: number;
@@ -215,10 +216,10 @@ export default function DynamicScanner({
           <img src={logoUrl} alt={companyName} className="h-24 w-auto object-contain" />
           <h1 className="text-4xl font-black text-[#1e293b] mt-4">{companyName}</h1>
           <p className="text-2xl font-bold text-[#475569] mt-4" dir="ltr">
-            {now.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            {formatClockTime(now)}
           </p>
           <p className="text-lg text-[#475569]">
-            {now.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+            {formatArabicDate(now)}
           </p>
         </div>
 

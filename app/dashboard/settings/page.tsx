@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { AnimatePresence } from "framer-motion";
 import { Building, Clock, AlertTriangle, Save, ArrowLeft, Monitor, Copy } from "lucide-react";
+import { formatDateTimeArabic } from "@/lib/format";
 
 interface CompanySettings {
   companyName: string;
@@ -519,7 +520,7 @@ export default function SettingsPage() {
                           </span>
                           <span className="text-slate-500">
                             {' '}
-                            — {new Date(token.createdAt).toLocaleString('ar-EG')} — {screenTokenStatus(token)}
+                            — {formatDateTimeArabic(token.createdAt)} — {screenTokenStatus(token)}
                             {token.lastIp ? ` — آخر IP: ${token.lastIp}` : ''}
                           </span>
                         </div>
