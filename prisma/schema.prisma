@@ -33,14 +33,22 @@ model Department {
   employees Employee[]
 }
 
+enum LateReason {
+  TRAFFIC
+  WEATHER
+  TRANSPORT
+  PERSONAL
+}
+
 model Attendance {
-  id         Int      @id @default(autoincrement())
-  date       DateTime @default(now())
-  timestamp  DateTime @default(now())
+  id         Int        @id @default(autoincrement())
+  date       DateTime   @default(now())
+  timestamp  DateTime   @default(now())
   type       String
   status     String
+  lateReason LateReason?
   employeeId Int
-  employee   Employee @relation(fields: [employeeId], references: [id])
+  employee   Employee   @relation(fields: [employeeId], references: [id])
 }
 
 model QrToken {

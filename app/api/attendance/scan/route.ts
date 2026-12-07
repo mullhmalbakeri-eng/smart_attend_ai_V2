@@ -6,7 +6,7 @@ import { verifySession } from "@/lib/auth";
 import { verifyQRTokenWithReason, type QRRejectReason } from "@/lib/qr-engine";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 import { runNabdForDate, formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
-import { decideScanType } from "@/lib/day-summary";
+import { decideScanType, parseHHMMToMinutes } from "@/lib/day-summary";
 
 export async function POST(request: NextRequest) {
   try {
@@ -155,6 +155,17 @@ export async function POST(request: NextRequest) {
     const computedStatus = computeAttendanceStatus(attendanceType, new Date(), settings);
     const attendanceStatus = notCountedLate ? 'ON_TIME' : computedStatus;
 
+    // مدة التأخير للدخول المتأخر — من بداية الدوام نفسها (لا من نهاية السماح)،
+    // وتُحسب في الخادم من طابع السجل لتُعرض كما هي في بطاقة التأخير.
+    const arrivalDate = new Date();
+    const arrivalMinutes =
+      arrivalDate.getHours() * 60 + arrivalDate.getMinutes() + arrivalDate.getSeconds() / 60;
+    const workStartMinutes = parseHHMMToMinutes(settings.workStartTime, 9 * 60);
+    const lateDurationMinutes =
+      attendanceType === 'IN' && attendanceStatus === 'LATE'
+        ? Math.max(0, arrivalMinutes - workStartMinutes)
+        : null;
+
     // إنشاء سجل الحضور
     const attendance = await prisma.attendance.create({
       data: {
@@ -187,7 +198,9 @@ export async function POST(request: NextRequest) {
         type: attendanceType,
         status: attendanceStatus,
         time: format(new Date(attendance.timestamp), "HH:mm:ss", { locale: arEG }),
-        date: format(new Date(attendance.timestamp), "yyyy-MM-dd")
+        date: format(new Date(attendance.timestamp), "yyyy-MM-dd"),
+        lateDurationMinutes,
+        workStartTime: settings.workStartTime
       }
     });
 

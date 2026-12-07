@@ -105,6 +105,7 @@ export async function GET(request: NextRequest) {
         timestamp: record.timestamp,
         type: record.type,
         status,
+        lateReason: record.lateReason ?? null,
         exempt,
         date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
         time: formatClockTime(record.timestamp),
