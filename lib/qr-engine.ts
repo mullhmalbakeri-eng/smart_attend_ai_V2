@@ -60,9 +60,12 @@ export function verifyQRTokenWithReason(
   }
 }
 
+/** عمر رمز QR الشاشة بالثواني — الشاشة تجدّد عرضه كل 10 ثوانٍ */
+export const SCREEN_QR_LIFETIME_SECONDS = 20;
+
 /**
  * Sign a short-lived token for the public live-monitor display screen
- * @returns JWT token string (30 seconds)
+ * @returns JWT token string (20 seconds)
  */
 export function generateLiveMonitorToken(screenTokenId?: number): string {
   const now = Math.floor(Date.now() / 1000);
@@ -71,7 +74,7 @@ export function generateLiveMonitorToken(screenTokenId?: number): string {
       screen: 'live-monitor',
       ...(screenTokenId !== undefined ? { sid: screenTokenId } : {}),
       iat: now,
-      exp: now + 30,
+      exp: now + SCREEN_QR_LIFETIME_SECONDS,
     },
     QR_SECRET,
     { algorithm: 'HS256' }
