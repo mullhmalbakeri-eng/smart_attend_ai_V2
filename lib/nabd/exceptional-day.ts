@@ -418,6 +418,7 @@ export async function runNabdForDate(
           type: NABD_NOTIFICATION_TYPE,
           message,
           link: '/dashboard',
+          dayFlagDate: dateKey,
         })),
       });
     }

@@ -59,14 +59,15 @@ export async function POST(
       },
     });
 
-    // تعليم إشعارات هذا اليوم كمقروءة عند القرار (اعتماداً كان أم رفضاً).
-    // لا يوجد حقل يربط الإشعار بالتاريخ، فالربط الحالي نصي عبر صيغة التاريخ داخل الرسالة
-    // (نفس formatArabicDay المستخدمة في بناء الرسالة) — الحل البنيوي المقترح لاحقاً:
-    // حقل Notification.dayFlagDate (String?) يُملأ عند الإنشاء ويُستعلم به مباشرة (يحتاج migration وموافقة).
+    // تعليم إشعارات هذا اليوم كمقروءة عند القرار (اعتماداً كان أم رفضاً) عبر الحقل الصريح dayFlagDate،
+    // مع احتياط نصي للصفوف القديمة فقط (dayFlagDate=null) التي أُنشئت قبل الحقل.
     const marked = await prisma.notification.updateMany({
       where: {
         type: 'NABD_SUGGESTED',
-        message: { contains: formatArabicDay(date) },
+        OR: [
+          { dayFlagDate: date },
+          { dayFlagDate: null, message: { contains: formatArabicDay(date) } },
+        ],
       },
       data: { read: true },
     });

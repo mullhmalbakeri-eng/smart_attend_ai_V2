@@ -126,9 +126,12 @@ model Notification {
   link      String?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+  // تاريخ اليوم الاستثنائي المرتبط (لإشعارات NABD_SUGGESTED فقط) — يُملأ عند الإنشاء
+  dayFlagDate String?
 
   user      Employee @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([read])
+  @@index([dayFlagDate])
 }
