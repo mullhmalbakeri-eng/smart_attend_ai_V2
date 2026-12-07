@@ -1,4 +1,5 @@
 import { prisma } from '../prisma';
+import { formatArabicDayMonth } from '../format';
 import {
   getAttendanceSettings,
   computeAttendanceStatus,
@@ -312,15 +313,9 @@ const lastCheckedAt = new Map<string, number>();
 
 /**
  * صيغة اليوم المعني عربياً بلا فواصل: "الأحد 8 نوفمبر".
- * تُستخدم في نص الإشعار (وأيضاً للربط النصي المؤقت عند التعليم كمقروء عند الاعتماد/الرفض).
+ * التنفيذ الموحّد في lib/format (formatArabicDayMonth) — يُعاد تصديرها هنا لتوافق المستهلكين.
  */
-export function formatArabicDay(dateKey: string): string {
-  const date = parseDateKey(dateKey);
-  const weekday = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', numberingSystem: 'latn' }).format(date);
-  const day = new Intl.DateTimeFormat('ar-EG', { day: 'numeric', numberingSystem: 'latn' }).format(date);
-  const month = new Intl.DateTimeFormat('ar-EG', { month: 'long', numberingSystem: 'latn' }).format(date);
-  return `${weekday} ${day} ${month}`;
-}
+export const formatArabicDay = formatArabicDayMonth;
 
 /** رسالة الإشعار (ملاحظة وليست اتهاماً) — تذكر تاريخ اليوم المعني صراحة لا "اليوم" */
 export function buildNabdMessage(lateRatio: number, dateKey?: string): string {
