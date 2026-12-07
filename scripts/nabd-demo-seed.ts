@@ -41,6 +41,10 @@ const SPIKE_LAST_DAY_MINUTES = 45;
 const ADMIN_EMAIL = 'admin-demo@example.com';
 const ADMIN_PASSWORD = 'Demo@12345';
 
+// حساب موظف ديمو معروف للدخول العادي — يُنشأ إن لم يكن موجوداً (نسخة الديمو فقط، بلا سجلات حضور)
+const DEMO_EMPLOYEE_EMAIL = 'employee-demo@example.com';
+const DEMO_EMPLOYEE_PASSWORD = 'Demo@12345';
+
 function refuse(message: string): never {
   console.error(`❌ ${message}`);
   process.exit(1);
@@ -363,6 +367,25 @@ async function main() {
         `${lastWeeks.filter(Boolean).length} | أول ${earlier.length} يوم = ${earlier.filter(Boolean).length}`
     );
 
+    // حساب الموظف المعروف للديمو (يُنشأ إن لم يكن موجوداً) — بعد التوليد حتى لا يتغير أي حساب قائم
+    const existingDemoEmployee = await demoPrisma.employee.findUnique({
+      where: { email: DEMO_EMPLOYEE_EMAIL },
+      select: { id: true },
+    });
+    if (!existingDemoEmployee) {
+      await demoPrisma.employee.create({
+        data: {
+          email: DEMO_EMPLOYEE_EMAIL,
+          name: 'موظف الديمو',
+          password: await bcrypt.hash(DEMO_EMPLOYEE_PASSWORD, 10),
+          role: 'EMPLOYEE',
+          departmentId: departments[0].id,
+          isActive: true,
+          annualLeaveBalance: 21,
+        },
+      });
+    }
+
     const [empCount, attCount, flagCount, notifCount] = await Promise.all([
       demoPrisma.employee.count(),
       demoPrisma.attendance.count(),
@@ -386,6 +409,18 @@ async function main() {
       `\n🔐 حساب ADMIN (في نسخة الديمو فقط): ${ADMIN_EMAIL} / ${ADMIN_PASSWORD} | ` +
         `role=${adminAccount?.role ?? 'MISSING'} isActive=${adminAccount?.isActive ?? 'MISSING'} ` +
         `bcryptOk=${adminPasswordOk}`
+    );
+    const demoEmployeeAccount = await demoPrisma.employee.findUnique({
+      where: { email: DEMO_EMPLOYEE_EMAIL },
+      select: { email: true, role: true, password: true, isActive: true },
+    });
+    const demoEmployeePasswordOk = demoEmployeeAccount
+      ? await bcrypt.compare(DEMO_EMPLOYEE_PASSWORD, demoEmployeeAccount.password)
+      : false;
+    console.log(
+      `👤 حساب موظف للديمو (في نسخة الديمو فقط): ${DEMO_EMPLOYEE_EMAIL} / ${DEMO_EMPLOYEE_PASSWORD} | ` +
+        `role=${demoEmployeeAccount?.role ?? 'MISSING'} isActive=${demoEmployeeAccount?.isActive ?? 'MISSING'} ` +
+        `bcryptOk=${demoEmployeePasswordOk}`
     );
     console.log('✅ قاعدة الديمو جاهزة. لم يُكتب أي شيء في dev.db.');
   } finally {
