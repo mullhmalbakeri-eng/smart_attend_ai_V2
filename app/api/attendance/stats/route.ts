@@ -41,6 +41,7 @@ export async function GET(request: NextRequest) {
       exemptUntilMinutes: summary.exemptUntilMinutes,
       earlyLeaveToday: summary.earlyLeave,
       outWithoutIn: summary.outWithoutIn,
+      attendanceToday: summary.attendanceRatePercent,
       onLeaveToday: summary.onLeave,
       recentCheckIns: recentCheckIns.map((record) => ({
         id: record.id,

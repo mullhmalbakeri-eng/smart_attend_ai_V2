@@ -19,6 +19,8 @@ export interface DayAttendanceSummary {
   earlyLeave: number;
   /** من لهم خروج اليوم بلا أي دخول — فئة مستقلة لا تُحسب غياباً */
   outWithoutIn: number;
+  /** معدل الحضور %: (من سجّلوا حضوراً اليوم) ÷ (النشطين − المجازين) — انظر computeAttendanceRatePercent */
+  attendanceRatePercent: number;
   absent: number;
   onLeave: number;
   activeEmployees: number;
@@ -64,6 +66,22 @@ export function isLateExempt(input: {
     input.status === 'LATE' &&
     (input.exemptUntilMinutes === null || input.arrivalMinutes <= input.exemptUntilMinutes)
   );
+}
+
+/**
+ * معدل الحضور (%) — نقي وقابل للاختبار:
+ * (من سجّلوا حضوراً اليوم: دخول أو خروج بلا دخول) ÷ (النشطون − المجازون اليوم)،
+ * مقرّباً لأقرب عدد صحيح. مقام صفري أو سالب ⇒ 0.
+ */
+export function computeAttendanceRatePercent(input: {
+  checkIns: number;
+  outWithoutIn: number;
+  activeEmployees: number;
+  onLeave: number;
+}): number {
+  const denominator = input.activeEmployees - input.onLeave;
+  if (denominator <= 0) return 0;
+  return Math.round(((input.checkIns + input.outWithoutIn) / denominator) * 100);
 }
 
 export type ScanDecision = 'IN' | 'OUT' | 'COMPLETED';
@@ -208,6 +226,12 @@ export async function computeDaySummary(
     out: lastOut.size,
     earlyLeave,
     outWithoutIn: outWithoutInIds.size,
+    attendanceRatePercent: computeAttendanceRatePercent({
+      checkIns,
+      outWithoutIn: outWithoutInIds.size,
+      activeEmployees: activeIds.size,
+      onLeave: onLeaveIds.size,
+    }),
     absent: Math.max(0, activeIds.size - checkIns - onLeaveIds.size - outWithoutInIds.size),
     onLeave: onLeaveIds.size,
     activeEmployees: activeIds.size,

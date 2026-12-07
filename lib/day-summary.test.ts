@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { decideScanType, isLateExempt } from './day-summary';
+import { computeAttendanceRatePercent, decideScanType, isLateExempt } from './day-summary';
 import type { AttendanceSettings } from './attendance-logic';
 
 // اختبارات قرار نوع المسح النقي — بلا قاعدة بيانات.
@@ -73,6 +73,38 @@ test('isLateExempt: بلا سقف (null) كل المتأخرين معفين في
   assert.equal(
     isLateExempt({ status: 'ON_TIME', arrivalMinutes: 540, exceptionalDay: true, exemptUntilMinutes: null }),
     false
+  );
+});
+
+test('computeAttendanceRatePercent: (دخول + خروج بلا دخول) ÷ (نشطون − مجازون)', () => {
+  // حاضرون فعلياً اليوم: دخول وخروج-بلا-دخول معاً في البسط
+  assert.equal(
+    computeAttendanceRatePercent({ checkIns: 2, outWithoutIn: 3, activeEmployees: 26, onLeave: 0 }),
+    19 // 5/26 = 19.23% → 19
+  );
+  assert.equal(
+    computeAttendanceRatePercent({ checkIns: 0, outWithoutIn: 5, activeEmployees: 10, onLeave: 0 }),
+    50
+  );
+  // المجازون خارج المقام
+  assert.equal(
+    computeAttendanceRatePercent({ checkIns: 10, outWithoutIn: 0, activeEmployees: 20, onLeave: 10 }),
+    100
+  );
+  assert.equal(
+    computeAttendanceRatePercent({ checkIns: 3, outWithoutIn: 0, activeEmployees: 20, onLeave: 5 }),
+    20 // 3/15
+  );
+});
+
+test('computeAttendanceRatePercent: مقام صفري أو سالب = 0 بلا انقسام على صفر', () => {
+  assert.equal(
+    computeAttendanceRatePercent({ checkIns: 0, outWithoutIn: 0, activeEmployees: 0, onLeave: 0 }),
+    0
+  );
+  assert.equal(
+    computeAttendanceRatePercent({ checkIns: 1, outWithoutIn: 0, activeEmployees: 5, onLeave: 5 }),
+    0
   );
 });
 

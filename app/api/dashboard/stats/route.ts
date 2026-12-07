@@ -46,6 +46,7 @@ export async function GET(request: NextRequest) {
       exemptUntilMinutes: summary.exemptUntilMinutes,
       earlyLeaveToday: summary.earlyLeave,
       outWithoutIn: summary.outWithoutIn,
+      attendanceToday: summary.attendanceRatePercent,
       activeDepartments,
       recentCheckIns: recentCheckIns.map((r) => ({
         id: String(r.id),
