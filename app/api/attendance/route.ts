@@ -4,10 +4,10 @@ import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
-import { computeDaySummary, isLateExempt, previousWorkday } from "@/lib/day-summary";
+import { computeDaySummary, isLateExempt, parseHHMMToMinutes, previousWorkday } from "@/lib/day-summary";
 import { verifySession } from "@/lib/auth";
 import { formatDateKey, isValidDateKey, isWeekend, parseDateKey } from "@/lib/nabd/exceptional-day";
-import { formatArabicDateShort, formatClockTime } from "@/lib/format";
+import { formatArabicDateShort, formatClockTime, formatDurationMinutes } from "@/lib/format";
 
 export async function GET(request: NextRequest) {
   try {
@@ -85,14 +85,31 @@ export async function GET(request: NextRequest) {
         exemptUntilMinutes: exemptCap,
       });
       const onLeave = onLeaveIds.has(record.employeeId);
+      const outWithoutIn = record.type === 'OUT' && !inTodayIds.has(record.employeeId);
       const specialBadge =
         record.type === 'IN' && status === 'LATE' && (onLeave || weekendDay)
           ? onLeave
             ? 'حضور أثناء إجازة'
             : 'حضور في عطلة'
-          : record.type === 'OUT' && !inTodayIds.has(record.employeeId)
+          : outWithoutIn
             ? 'خروج بلا دخول'
             : null;
+      // تسمية العرض للخروج (القيم المخزنة لا تتغير): لا "في الوقت" للخروج أبداً
+      const workEndMinutes = parseHHMMToMinutes(settings.workEndTime, 17 * 60);
+      const outLabel =
+        record.type === 'OUT'
+          ? status === 'EARLY_LEAVE'
+            ? 'خروج مبكر'
+            : arrivalMinutes > workEndMinutes
+              ? `انصراف بعد الدوام بـ ${formatDurationMinutes(arrivalMinutes - workEndMinutes)}`
+              : 'انصراف'
+          : null;
+      const statusText =
+        specialBadge ??
+        (exempt
+          ? 'تأخير مُعفى: يوم استثنائي'
+          : (outLabel ??
+            (status === 'ON_TIME' ? 'في الوقت' : status === 'LATE' ? 'متأخر' : 'خروج')));
       return {
         id: record.id,
         employeeId: record.employeeId,
@@ -106,14 +123,13 @@ export async function GET(request: NextRequest) {
         type: record.type,
         status,
         lateReason: record.lateReason ?? null,
+        outWithoutIn,
         exempt,
         date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
         time: formatClockTime(record.timestamp),
         formattedDate: formatArabicDateShort(record.timestamp),
         statusBadge: {
-          text: specialBadge ?? (exempt
-            ? 'تأخير مُعفى: يوم استثنائي'
-            : status === 'ON_TIME' ? 'في الوقت' : status === 'LATE' ? 'متأخر' : status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج'),
+          text: statusText,
           color: 'green', bgColor: '', textColor: '', borderColor: ''
         }
       };

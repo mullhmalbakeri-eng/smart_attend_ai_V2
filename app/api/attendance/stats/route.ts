@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
       exceptionalDay: summary.exceptionalDay,
       exemptUntilMinutes: summary.exemptUntilMinutes,
       earlyLeaveToday: summary.earlyLeave,
+      outWithoutIn: summary.outWithoutIn,
       onLeaveToday: summary.onLeave,
       recentCheckIns: recentCheckIns.map((record) => ({
         id: record.id,

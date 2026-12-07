@@ -5,7 +5,8 @@ import { formatDateKey, isWeekend } from './nabd/exceptional-day';
 // الدالة الواحدة للحاضرين والمتأخرين والغياب والإجازة ليوم واحد — تستخدمها
 // لوحة التحكم (/api/dashboard/stats) والتقارير (/api/attendance) والمراقبة
 // (نفس مصدر اللوحة) وإحصائيات الحضور (/api/attendance/stats).
-// صف الحضور من أول دخول IN لكل موظف نشط فقط؛ الغياب = النشطون − من لديهم دخول − من في إجازة معتمدة.
+// صف الحضور من أول دخول IN لكل موظف نشط فقط؛ الغياب = النشطون − من لديهم دخول − من في إجازة معتمدة
+// − من لهم خروج بلا دخول (فئة مستقلة outWithoutIn).
 // الوصول المتأخر في يوم إجازة معتمدة أو عطلة (جمعة/سبت) لا يُحسب تأخيراً.
 
 export interface DayAttendanceSummary {
@@ -16,6 +17,8 @@ export interface DayAttendanceSummary {
   lateExempt: number;
   out: number;
   earlyLeave: number;
+  /** من لهم خروج اليوم بلا أي دخول — فئة مستقلة لا تُحسب غياباً */
+  outWithoutIn: number;
   absent: number;
   onLeave: number;
   activeEmployees: number;
@@ -176,6 +179,12 @@ export async function computeDaySummary(
   const checkIns = firstIn.size;
   const lateTotal = late + lateExempt;
 
+  // خروج بلا دخول: لهم OUT اليوم ولا IN — فئة مستقلة؛ لا يدخلون في الغياب
+  // (ومن في إجازة معتمدة يُحسب إجازة كما كان فلا يُخصم مرتين)
+  const outWithoutInIds = new Set(
+    [...lastOut.keys()].filter((id) => !firstIn.has(id) && !onLeaveIds.has(id))
+  );
+
   const arrivalBuckets: DayAttendanceSummary['arrivalBuckets'] = [];
   if (includeBuckets && bucketMap.size > 0) {
     const starts = [...bucketMap.keys()].sort((a, b) => a - b);
@@ -198,7 +207,8 @@ export async function computeDaySummary(
     lateExempt,
     out: lastOut.size,
     earlyLeave,
-    absent: Math.max(0, activeIds.size - checkIns - onLeaveIds.size),
+    outWithoutIn: outWithoutInIds.size,
+    absent: Math.max(0, activeIds.size - checkIns - onLeaveIds.size - outWithoutInIds.size),
     onLeave: onLeaveIds.size,
     activeEmployees: activeIds.size,
     exceptionalDay,

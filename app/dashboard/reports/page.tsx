@@ -39,6 +39,7 @@ interface AttendanceRecord {
   };
   type: string;
   status: string;
+  outWithoutIn?: boolean;
   lateReason?: string | null;
   statusBadge: {
     text: string;
@@ -60,6 +61,7 @@ interface DayCounts {
   lateExempt: number;
   out: number;
   earlyLeave: number;
+  outWithoutIn: number;
   absent: number;
   onLeave: number;
   activeEmployees: number;
@@ -97,6 +99,7 @@ const EMPTY_SUMMARY: AttendanceSummary = {
   lateExempt: 0,
   out: 0,
   earlyLeave: 0,
+  outWithoutIn: 0,
   absent: 0,
   onLeave: 0,
   activeEmployees: 0,
@@ -326,6 +329,7 @@ export default function ReportsPage() {
   const summaryRow2 = [
     { label: 'خروج', value: summary.out, previous: summary.previous?.out, icon: LogOut, iconBg: 'bg-blue-600', valueClass: 'text-blue-600' },
     { label: 'خروج مبكر', value: summary.earlyLeave, previous: summary.previous?.earlyLeave, icon: Clock, iconBg: 'bg-orange-500', valueClass: 'text-orange-600' },
+    { label: 'خروج بلا دخول', value: summary.outWithoutIn ?? 0, previous: summary.previous?.outWithoutIn, icon: LogOut, iconBg: 'bg-amber-500', valueClass: 'text-amber-600' },
     { label: isTodayBeforeWorkEnd ? 'لم يسجّلوا بعد' : 'غياب', value: summary.absent, previous: summary.previous?.absent, icon: XCircle, iconBg: 'bg-red-600', valueClass: 'text-red-600' },
     { label: 'إجازة', value: summary.onLeave, previous: summary.previous?.onLeave, icon: FileText, iconBg: 'bg-slate-600', valueClass: 'text-slate-700' },
   ];
@@ -589,7 +593,7 @@ export default function ReportsPage() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <motion.span
                           whileHover={{ scale: 1.05 }}
-                          className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-full border ${getStatusColor(record.status)}`}
+                          className={`inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-full border ${record.outWithoutIn ? 'bg-amber-100 text-amber-800 border-amber-200' : getStatusColor(record.status)}`}
                         >
                           {getStatusIcon(record.status)}
                           {record.statusBadge.text}
