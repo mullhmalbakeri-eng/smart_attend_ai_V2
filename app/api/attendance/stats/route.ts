@@ -32,6 +32,7 @@ export async function GET() {
       lateToday: summary.late,
       lateExempt: summary.lateExempt,
       exceptionalDay: summary.exceptionalDay,
+      exemptUntilMinutes: summary.exemptUntilMinutes,
       earlyLeaveToday: summary.earlyLeave,
       onLeaveToday: summary.onLeave,
       recentCheckIns: recentCheckIns.map((record) => ({

@@ -317,6 +317,18 @@ const lastCheckedAt = new Map<string, number>();
  */
 export const formatArabicDay = formatArabicDayMonth;
 
+/**
+ * السقف المقترح لإعفاء المتأخرين في اليوم الاستثنائي من أول دخول للمتأخرين ذلك اليوم:
+ * median + 3*max(1.4826*MAD, 10)، مقرّباً للأعلى لأقرب 5 دقائق. null إن لم يوجد متأخرون.
+ * الوصول عند السقف أو قبله معفى، وبعده يبقى متأخراً (عند اعتماد اليوم).
+ */
+export function suggestExemptCap(lateArrivalMinutes: number[]): number | null {
+  const values = lateArrivalMinutes.filter((v) => Number.isFinite(v));
+  if (values.length === 0) return null;
+  const cap = median(values) + 3 * Math.max(1.4826 * mad(values), 10);
+  return Math.ceil(cap / 5) * 5;
+}
+
 /** رسالة الإشعار (ملاحظة وليست اتهاماً) — تذكر تاريخ اليوم المعني صراحة لا "اليوم" */
 export function buildNabdMessage(lateRatio: number, dateKey?: string): string {
   const when =
@@ -365,6 +377,24 @@ export async function runNabdForDate(
     return { date: dateKey, suggested: false, reason: evaluation.reason, evaluation };
   }
 
+  // السقف المقترح من أول دخول للمتأخرين الفعليين ذلك اليوم (يُخزَّن مع الاقتراح)
+  const dayStart = parseDateKey(dateKey);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+  const dayInRows = await prisma.attendance.findMany({
+    where: { type: 'IN', timestamp: { gte: dayStart, lt: dayEnd }, employee: { isActive: true } },
+    select: { employeeId: true, timestamp: true },
+    orderBy: { timestamp: 'asc' },
+  });
+  const firstInByEmployee = new Map<number, Date>();
+  for (const row of dayInRows) {
+    if (!firstInByEmployee.has(row.employeeId)) firstInByEmployee.set(row.employeeId, row.timestamp);
+  }
+  const lateArrivalMinutes = [...firstInByEmployee.values()]
+    .filter((ts) => computeAttendanceStatus('IN', ts, settings) === 'LATE')
+    .map((ts) => ts.getHours() * 60 + ts.getMinutes() + ts.getSeconds() / 60);
+  const suggestedCap = suggestExemptCap(lateArrivalMinutes);
+
   // إنشاء الاقتراح (مرة واحدة) — قد يسبقنا مسح آخر فيُلتقط P2002
   let flag;
   try {
@@ -375,6 +405,7 @@ export async function runNabdForDate(
         lateCount: evaluation.lateCount,
         lateRatio: evaluation.lateRatio,
         status: 'SUGGESTED',
+        exemptUntilMinutes: suggestedCap,
       },
     });
   } catch (error) {

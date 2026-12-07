@@ -12,6 +12,7 @@ interface NabdDay {
   scannedCount: number;
   lateCount: number;
   lateRatio: number;
+  exemptUntilMinutes: number | null;
   status: "SUGGESTED" | "APPROVED" | "REJECTED";
 }
 
@@ -46,7 +47,10 @@ export default function NabdPulseCard() {
     date: string;
     buckets: MiniBucket[];
     thresholdMinutes: number | null;
+    lateArrivalMinutes: number[];
   } | null>(null);
+  // سقف الإعفاء القابل للتحرير عند الاعتماد (HH:MM، فارغ = بلا سقف/السلوك القديم)
+  const [capInput, setCapInput] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -80,6 +84,21 @@ export default function NabdPulseCard() {
         if (cancelled || !res.ok) return;
         const json = await res.json();
         if (cancelled) return;
+        // أوقات أول دخول للمتأخرين فعلياً (لعدّ المعفيّين عند أي سقف) — السجلات مرتبة تنازلياً،
+        // فنمرّ بترتيب عكسي زمنياً ونأخذ أول IN لكل موظف.
+        const records: Array<{ employeeId?: number; user?: { id?: number }; type?: string; status?: string; timestamp?: string }> =
+          Array.isArray(json.records) ? json.records : [];
+        const firstInByEmployee = new Map<number, { status: string; ts: Date }>();
+        for (let i = records.length - 1; i >= 0; i--) {
+          const record = records[i];
+          const employeeId = record.employeeId ?? record.user?.id;
+          if (record.type !== "IN" || typeof employeeId !== "number" || firstInByEmployee.has(employeeId)) continue;
+          const ts = new Date(record.timestamp ?? "");
+          if (!Number.isNaN(ts.getTime())) firstInByEmployee.set(employeeId, { status: record.status ?? "", ts });
+        }
+        const lateArrivalMinutes = [...firstInByEmployee.values()]
+          .filter((entry) => entry.status === "LATE")
+          .map((entry) => entry.ts.getHours() * 60 + entry.ts.getMinutes() + entry.ts.getSeconds() / 60);
         setMiniChart({
           date: suggestionDate,
           buckets: Array.isArray(json.summary?.arrivalBuckets) ? json.summary.arrivalBuckets : [],
@@ -87,6 +106,7 @@ export default function NabdPulseCard() {
             typeof json.summary?.lateThresholdMinutes === "number"
               ? json.summary.lateThresholdMinutes
               : null,
+          lateArrivalMinutes,
         });
       } catch {
         // المخطط اختياري — غيابه لا يعطل قرار الاعتماد
@@ -97,15 +117,41 @@ export default function NabdPulseCard() {
     };
   }, [suggestionDate]);
 
+  // مزامنة حقل السقف مع السقف المقترح المخزّن عند تغيّر الاقتراح
+  const suggestionCap = data?.suggestion?.exemptUntilMinutes ?? null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- مزامنة حقل تحرير مع قيمة الاقتراح المحمّلة
+    setCapInput(suggestionCap === null ? "" : formatMinutesShort(suggestionCap));
+  }, [suggestionDate, suggestionCap]);
+
+  const parsedCap: { valid: boolean; minutes: number | null } = (() => {
+    const value = capInput.trim();
+    if (value === "") return { valid: true, minutes: null };
+    const match = /^(\d{1,2}):(\d{2})$/.exec(value);
+    if (!match) return { valid: false, minutes: null };
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (hours > 24 || minutes > 59 || (hours === 24 && minutes !== 0)) return { valid: false, minutes: null };
+    return { valid: true, minutes: hours * 60 + minutes };
+  })();
+
   const review = async (action: "approve" | "reject") => {
     if (!data?.suggestion || busy) return;
+    if (action === "approve" && !parsedCap.valid) {
+      setMessage("وقت سقف الإعفاء غير صحيح");
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
       const res = await fetch(`/api/nabd/days/${data.suggestion.date}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(
+          action === "approve"
+            ? { action, exemptUntilMinutes: parsedCap.minutes }
+            : { action }
+        ),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -150,6 +196,24 @@ export default function NabdPulseCard() {
       : null;
   const miniLabelEvery = Math.max(1, Math.ceil(miniBuckets.length / 5));
 
+  // معاينة أعداد السقف الحالي: المعفيّون (عند السقف أو قبله) والباقون متأخرين
+  const miniLateArrivals =
+    miniChart && suggestion && miniChart.date === suggestion.date ? miniChart.lateArrivalMinutes : [];
+  const totalLateForPreview = miniLateArrivals.length > 0 ? miniLateArrivals.length : suggestion?.lateCount ?? 0;
+  const capBelowThreshold =
+    parsedCap.valid &&
+    parsedCap.minutes !== null &&
+    miniThresholdMinutes !== null &&
+    parsedCap.minutes < miniThresholdMinutes;
+  const capUnusable = !parsedCap.valid || capBelowThreshold;
+  const previewExempt =
+    parsedCap.valid && miniLateArrivals.length > 0
+      ? parsedCap.minutes === null
+        ? totalLateForPreview
+        : miniLateArrivals.filter((arrival) => arrival <= parsedCap.minutes!).length
+      : null;
+  const previewStillLate = previewExempt === null ? null : totalLateForPreview - previewExempt;
+
   return (
     <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 mb-8">
       <div className="flex items-center gap-3 mb-1">
@@ -185,7 +249,7 @@ export default function NabdPulseCard() {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => review("approve")}
-                disabled={busy}
+                disabled={busy || capUnusable}
                 className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
               >
                 <CheckCircle className="w-4 h-4" />
@@ -200,6 +264,37 @@ export default function NabdPulseCard() {
                 رفض
               </button>
             </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <label htmlFor="nabd-exempt-cap" className="text-xs font-semibold text-slate-700">
+              سقف الإعفاء حتى
+            </label>
+            <input
+              id="nabd-exempt-cap"
+              type="time"
+              value={capInput}
+              onChange={(event) => setCapInput(event.target.value)}
+              disabled={busy}
+              className="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 disabled:opacity-50"
+            />
+            <p className="text-[11px] text-slate-500">
+              المقترح من النظام قابل للتعديل — اتركه فارغاً لإعفاء كل المتأخرين (السلوك السابق).
+              {miniThresholdMinutes !== null
+                ? ` لا يمكن أن يسبق ${formatMinutesShort(miniThresholdMinutes)}.`
+                : ""}
+            </p>
+            {previewExempt !== null && previewStillLate !== null ? (
+              <p className="w-full text-xs text-slate-700">
+                عند هذا السقف: <span className="font-bold text-purple-700">يُعفى {previewExempt}</span> ·{" "}
+                <span className="font-bold text-red-600">يبقى متأخراً {previewStillLate}</span> من {totalLateForPreview} متأخراً
+              </p>
+            ) : capUnusable ? (
+              <p className="w-full text-xs font-semibold text-red-600">
+                {capBelowThreshold
+                  ? `سقف الإعفاء لا يمكن أن يكون قبل نهاية فترة السماح (${miniThresholdMinutes !== null ? formatMinutesShort(miniThresholdMinutes) : ""})`
+                  : "وقت سقف الإعفاء غير صحيح"}
+              </p>
+            ) : null}
           </div>
           {miniBuckets.length > 0 && (
             <div className="mt-3">
@@ -247,7 +342,7 @@ export default function NabdPulseCard() {
                 )}
               </svg>
               <p className="text-[11px] text-slate-500 mt-1">
-                الأزرق: وصول في الوقت · المظلل: متأخرون (يُعفون إن اعتُمد اليوم) · الخط: بداية الدوام + السماح
+                الأزرق: وصول في الوقت · المظلل: متأخرون (يُعفى من وصل عند السقف أو قبله إن اعتُمد اليوم) · الخط: بداية الدوام + السماح
               </p>
             </div>
           )}
@@ -282,6 +377,9 @@ export default function NabdPulseCard() {
                   {Math.round(day.lateRatio * 100)}% تأخير —{" "}
                   <span className="text-purple-700 font-medium">
                     تأخير مُعفى: يوم استثنائي
+                    {typeof day.exemptUntilMinutes === "number"
+                      ? ` حتى ${formatMinutesShort(day.exemptUntilMinutes)}`
+                      : ""}
                   </span>
                 </span>
               </li>

@@ -9,6 +9,7 @@ import {
   isWeekend,
   mad,
   median,
+  suggestExemptCap,
   type DaySample,
 } from './exceptional-day';
 
@@ -233,6 +234,25 @@ test('صياغة رسالة الإشعار بالملاحظة لا الاتها�
   assert.ok(!message.includes('مخالف'), 'الرسالة ملاحظة وليست اتهاماً');
   assert.ok(!message.includes('تأخروا اليوم'), 'لا تُستخدم كلمة اليوم بدل التاريخ');
   assert.equal(formatArabicDay('2026-11-08'), 'الأحد 8 نوفمبر');
+});
+
+test('suggestExemptCap: فارغ = null (لا متأخرين)', () => {
+  assert.equal(suggestExemptCap([]), null);
+  assert.equal(suggestExemptCap([Number.NaN, Number.POSITIVE_INFINITY]), null);
+});
+
+test('suggestExemptCap: متأخر واحد يستخدم أرضية 10 دقائق (×3 = +30)', () => {
+  // median=600، MAD=0 → 600 + 3*max(0,10) = 630
+  assert.equal(suggestExemptCap([600]), 630);
+});
+
+test('suggestExemptCap: median + 3*max(1.4826*MAD, 10) مقرّباً للأعلى لـ5', () => {
+  // الوسيط 585، MAD=10 → 585 + 3*14.826 = 629.478 → 630
+  assert.equal(suggestExemptCap([570, 580, 590, 600]), 630);
+  // الوسيط 570، MAD=30 → 570 + 3*44.478 = 703.434 → 705
+  assert.equal(suggestExemptCap([540, 600]), 705);
+  // التقريب للأعلى لـ5: 601+30=631 → 635
+  assert.equal(suggestExemptCap([601]), 635);
 });
 
 test('formatDateKey و isWeekend يعملان على تاريخ مفتاح', () => {

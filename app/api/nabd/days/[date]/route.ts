@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifySession } from '@/lib/auth';
 import { formatArabicDay, isValidDateKey } from '@/lib/nabd/exceptional-day';
+import { getAttendanceSettings } from '@/lib/attendance-logic';
+import { parseHHMMToMinutes } from '@/lib/day-summary';
+
+function formatHHMM(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
 
 async function getAdminSession(request: NextRequest) {
   const authToken = request.cookies.get('auth-token')?.value;
@@ -42,6 +48,35 @@ export async function POST(
       return NextResponse.json({ error: 'إجراء غير مدعوم' }, { status: 400 });
     }
 
+    // سقف الإعفاء (اختياري عند الاعتماد): عدد صحيح بالدقائق لا يسبق نهاية فترة السماح.
+    // غياب الحقل يُبقي السقف المخزّن مع الاقتراح؛ وحضوره صراحة بـ null يمسحه
+    // (null = السلوك القديم: كل المتأخرين معفين).
+    let exemptUntilMinutes: number | null | undefined;
+    if (
+      action === 'approve' &&
+      body &&
+      Object.prototype.hasOwnProperty.call(body, 'exemptUntilMinutes')
+    ) {
+      const cap = body.exemptUntilMinutes;
+      if (cap === null) {
+        exemptUntilMinutes = null;
+      } else {
+        if (!Number.isInteger(cap) || cap < 0 || cap > 24 * 60) {
+          return NextResponse.json({ error: 'سقف الإعفاء غير صحيح' }, { status: 400 });
+        }
+        const settings = await getAttendanceSettings();
+        const thresholdMinutes =
+          parseHHMMToMinutes(settings.workStartTime, 9 * 60) + settings.gracePeriodMinutes;
+        if (cap < thresholdMinutes) {
+          return NextResponse.json(
+            { error: `لا يمكن أن يكون سقف الإعفاء قبل نهاية فترة السماح (${formatHHMM(thresholdMinutes)})` },
+            { status: 400 }
+          );
+        }
+        exemptUntilMinutes = cap;
+      }
+    }
+
     const flag = await prisma.dayFlag.findUnique({ where: { date } });
     if (!flag) {
       return NextResponse.json({ error: 'لا يوجد اقتراح لهذا اليوم' }, { status: 404 });
@@ -56,6 +91,7 @@ export async function POST(
         status: action === 'approve' ? 'APPROVED' : 'REJECTED',
         reviewedById: reviewer.id,
         reviewedAt: new Date(),
+        ...(exemptUntilMinutes !== undefined ? { exemptUntilMinutes } : {}),
       },
     });
 

@@ -20,6 +20,7 @@ export interface DayAttendanceSummary {
   onLeave: number;
   activeEmployees: number;
   exceptionalDay: boolean;
+  exemptUntilMinutes: number | null;
   lateRatio: number;
   lateThresholdMinutes: number;
   workEndMinutes: number;
@@ -42,6 +43,24 @@ export function previousWorkday(day: Date): Date {
     cursor.setDate(cursor.getDate() - 1);
   } while (isWeekend(formatDateKey(cursor)));
   return cursor;
+}
+
+/**
+ * هل تأخير أول دخول مُعفى؟ نقي وقابل للاختبار:
+ * اليوم معتمد استثنائياً + الحالة LATE + (لا سقف = السلوك القديم الكلي،
+ * أو الوصول عند السقف أو قبله — السقف شامل، وما بعده يبقى متأخراً).
+ */
+export function isLateExempt(input: {
+  status: string;
+  arrivalMinutes: number;
+  exceptionalDay: boolean;
+  exemptUntilMinutes: number | null;
+}): boolean {
+  return (
+    input.exceptionalDay &&
+    input.status === 'LATE' &&
+    (input.exemptUntilMinutes === null || input.arrivalMinutes <= input.exemptUntilMinutes)
+  );
 }
 
 export type ScanDecision = 'IN' | 'OUT' | 'COMPLETED';
@@ -122,9 +141,17 @@ export async function computeDaySummary(
   let late = 0;
   let lateExempt = 0;
   const bucketMap = new Map<number, { count: number; exemptCount: number; lateCount: number }>();
+  const exemptCap = flag?.exemptUntilMinutes ?? null;
   for (const [employeeId, ts] of firstIn.entries()) {
     const status = computeAttendanceStatus('IN', ts, settings);
-    const exempt = exceptionalDay && status === 'LATE';
+    const arrivalMinutes = ts.getHours() * 60 + ts.getMinutes() + ts.getSeconds() / 60;
+    // عند السقف أو قبله معفى، وبعده يبقى متأخراً؛ null = السلوك القديم (كل المتأخرين معفين)
+    const exempt = isLateExempt({
+      status,
+      arrivalMinutes,
+      exceptionalDay,
+      exemptUntilMinutes: exemptCap,
+    });
     // حضور في إجازة معتمدة أو في عطلة أسبوعية: يُسجَّل ولا يُحسب تأخيراً (يُعد في الوقت لسلامة المجموع)
     const notCountedLate = onLeaveIds.has(employeeId) || weekendDay;
     if (status === 'ON_TIME') onTime++;
@@ -132,8 +159,7 @@ export async function computeDaySummary(
     else if (status === 'LATE' && notCountedLate) onTime++;
     else if (status === 'LATE') late++;
     if (includeBuckets) {
-      const minutes = ts.getHours() * 60 + ts.getMinutes() + ts.getSeconds() / 60;
-      const bucketStart = Math.floor(minutes / 10) * 10;
+      const bucketStart = Math.floor(arrivalMinutes / 10) * 10;
       const bucket = bucketMap.get(bucketStart) ?? { count: 0, exemptCount: 0, lateCount: 0 };
       bucket.count++;
       if (status === 'LATE') bucket.lateCount++;
@@ -176,6 +202,7 @@ export async function computeDaySummary(
     onLeave: onLeaveIds.size,
     activeEmployees: activeIds.size,
     exceptionalDay,
+    exemptUntilMinutes: exemptCap,
     lateRatio: checkIns > 0 ? lateTotal / checkIns : 0,
     lateThresholdMinutes:
       parseHHMMToMinutes(settings.workStartTime, 9 * 60) + settings.gracePeriodMinutes,

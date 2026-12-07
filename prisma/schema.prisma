@@ -113,6 +113,8 @@ model DayFlag {
   lateCount    Int
   lateRatio    Float
   status       String    @default("SUGGESTED") // SUGGESTED | APPROVED | REJECTED
+  // سقف الإعفاء للمتأخرين في اليوم الاستثنائي المعتمد (دقائق من منتصف الليل) — null = السلوك القديم (الكل معفى)
+  exemptUntilMinutes Int?
   reviewedById Int?
   reviewedAt   DateTime?
   createdAt    DateTime  @default(now())

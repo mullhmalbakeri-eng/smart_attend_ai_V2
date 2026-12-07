@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
-import { computeDaySummary, previousWorkday } from "@/lib/day-summary";
+import { computeDaySummary, isLateExempt, previousWorkday } from "@/lib/day-summary";
 import { verifySession } from "@/lib/auth";
 import { formatDateKey, isValidDateKey, isWeekend, parseDateKey } from "@/lib/nabd/exceptional-day";
 import { formatArabicDateShort, formatClockTime } from "@/lib/format";
@@ -75,7 +75,15 @@ export async function GET(request: NextRequest) {
     const records = attendances.map(record => {
       // الحالة تُحسب بالمنطق الموحد (CompanySettings) وليس من الحالة المخزّنة
       const status = computeAttendanceStatus(record.type, record.timestamp, settings);
-      const exempt = lateExemptDay && status === 'LATE';
+      const exemptCap = dayFlag?.exemptUntilMinutes ?? null;
+      const arrivalMinutes =
+        record.timestamp.getHours() * 60 + record.timestamp.getMinutes() + record.timestamp.getSeconds() / 60;
+      const exempt = isLateExempt({
+        status,
+        arrivalMinutes,
+        exceptionalDay: lateExemptDay,
+        exemptUntilMinutes: exemptCap,
+      });
       const onLeave = onLeaveIds.has(record.employeeId);
       const specialBadge =
         record.type === 'IN' && status === 'LATE' && (onLeave || weekendDay)
@@ -127,7 +135,12 @@ export async function GET(request: NextRequest) {
       records,
       summary,
       dayFlag: dayFlag
-        ? { date: dayFlag.date, status: dayFlag.status, lateRatio: dayFlag.lateRatio }
+        ? {
+            date: dayFlag.date,
+            status: dayFlag.status,
+            lateRatio: dayFlag.lateRatio,
+            exemptUntilMinutes: dayFlag.exemptUntilMinutes ?? null,
+          }
         : null
     });
 

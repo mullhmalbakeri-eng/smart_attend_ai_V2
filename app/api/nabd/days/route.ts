@@ -15,6 +15,7 @@ const FLAG_SELECT = {
   scannedCount: true,
   lateCount: true,
   lateRatio: true,
+  exemptUntilMinutes: true,
   status: true,
   reviewedById: true,
   reviewedAt: true,

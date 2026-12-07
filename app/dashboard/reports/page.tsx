@@ -62,6 +62,7 @@ interface DayCounts {
   onLeave: number;
   activeEmployees: number;
   exceptionalDay: boolean;
+  exemptUntilMinutes?: number | null;
   lateRatio: number;
 }
 
@@ -81,6 +82,11 @@ interface AttendanceSummary extends DayCounts {
   previous: DayCounts | null;
 }
 
+function formatMinutesHHMM(minutes: number): string {
+  const total = Math.round(minutes);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
 const EMPTY_SUMMARY: AttendanceSummary = {
   date: "",
   checkIns: 0,
@@ -93,6 +99,7 @@ const EMPTY_SUMMARY: AttendanceSummary = {
   onLeave: 0,
   activeEmployees: 0,
   exceptionalDay: false,
+  exemptUntilMinutes: null,
   lateRatio: 0,
   total: 0,
   lateThresholdMinutes: 555,
@@ -444,7 +451,9 @@ export default function ReportsPage() {
           >
             <ShieldCheck className="w-6 h-6 text-amber-600" />
             <p className="text-amber-800 font-medium">
-              يوم استثنائي معتمد: تأخر {Math.round(summary.lateRatio * 100)}% من الفريق، لم يُحتسب التأخير
+              {typeof summary.exemptUntilMinutes === "number"
+                ? `يوم استثنائي معتمد: تأخر ${Math.round(summary.lateRatio * 100)}% من الفريق — أُعفي التأخير حتى ${formatMinutesHHMM(summary.exemptUntilMinutes)}، وما بعدها بقي متأخراً`
+                : `يوم استثنائي معتمد: تأخر ${Math.round(summary.lateRatio * 100)}% من الفريق، لم يُحتسب التأخير`}
             </p>
           </motion.div>
         )}

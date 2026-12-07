@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { decideScanType } from './day-summary';
+import { decideScanType, isLateExempt } from './day-summary';
 import type { AttendanceSettings } from './attendance-logic';
 
 // اختبارات قرار نوع المسح النقي — بلا قاعدة بيانات.
@@ -51,6 +51,29 @@ test('نهاية دوام مخصصة من الإعدادات تحترم قيمت
   const evening: AttendanceSettings = { workStartTime: '14:00', workEndTime: '22:00', gracePeriodMinutes: 10 };
   assert.equal(decideScanType(at(21, 59), evening, false, false), 'IN');
   assert.equal(decideScanType(at(22, 0), evening, false, false), 'OUT');
+});
+
+test('isLateExempt: السقف شامل — عند السقف معفى وبعده متأخر', () => {
+  const base = { status: 'LATE', exceptionalDay: true, exemptUntilMinutes: 600 };
+  assert.equal(isLateExempt({ ...base, arrivalMinutes: 599 }), true);
+  assert.equal(isLateExempt({ ...base, arrivalMinutes: 600 }), true);
+  assert.equal(isLateExempt({ ...base, arrivalMinutes: 600 + 1 / 60 }), false);
+  assert.equal(isLateExempt({ ...base, arrivalMinutes: 13 * 60 }), false);
+});
+
+test('isLateExempt: بلا سقف (null) كل المتأخرين معفين في اليوم المعتمد فقط', () => {
+  assert.equal(
+    isLateExempt({ status: 'LATE', arrivalMinutes: 13 * 60, exceptionalDay: true, exemptUntilMinutes: null }),
+    true
+  );
+  assert.equal(
+    isLateExempt({ status: 'LATE', arrivalMinutes: 570, exceptionalDay: false, exemptUntilMinutes: null }),
+    false
+  );
+  assert.equal(
+    isLateExempt({ status: 'ON_TIME', arrivalMinutes: 540, exceptionalDay: true, exemptUntilMinutes: null }),
+    false
+  );
 });
 
 console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);
