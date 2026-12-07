@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Camera, X, CheckCircle, AlertCircle, ArrowRight, User, Smartphone, Calendar } from "lucide-react";
 import Link from "next/link";
 import { apiFetch } from '@/lib/fetcher';
+import { formatDurationMinutes } from '@/lib/format';
+import { LATE_REASON_OPTIONS, type LateReason } from '@/lib/late-reason';
 import type { Html5QrcodeScanner as Html5QrcodeScannerType } from "html5-qrcode";
 
 export default function EmployeeScanPage() {
@@ -18,6 +20,13 @@ export default function EmployeeScanPage() {
   const [companyName, setCompanyName] = useState<string>("شركة الاتحاد");
   const [scanMessage, setScanMessage] = useState('');
   const [scanColor, setScanColor] = useState('green');
+  // بطاقة التأخير: بيانات من الخادم (المدة محسوبة في الخادم من بداية الدوام)
+  const [lateAttendanceId, setLateAttendanceId] = useState<number | null>(null);
+  const [lateDurationMinutes, setLateDurationMinutes] = useState<number | null>(null);
+  const [lateWorkStartTime, setLateWorkStartTime] = useState('');
+  const [selectedLateReason, setSelectedLateReason] = useState<LateReason | null>(null);
+  const [lateReasonSaved, setLateReasonSaved] = useState(false);
+  const [lateReasonError, setLateReasonError] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
   const router = useRouter();
@@ -179,6 +188,36 @@ export default function EmployeeScanPage() {
     };
   }, [isScanning, result, cameraPermission, isMobile]);
 
+  function resetLateCard() {
+    setLateAttendanceId(null);
+    setLateDurationMinutes(null);
+    setLateWorkStartTime('');
+    setSelectedLateReason(null);
+    setLateReasonSaved(false);
+    setLateReasonError('');
+  }
+
+  async function selectLateReason(reason: LateReason) {
+    if (!lateAttendanceId || lateReasonSaved) return;
+    setLateReasonError('');
+    try {
+      const res = await apiFetch('/api/attendance/late-reason', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attendanceId: lateAttendanceId, reason }),
+      });
+      if (res.ok) {
+        setSelectedLateReason(reason);
+        setLateReasonSaved(true);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setLateReasonError(errData.error || 'تعذّر حفظ السبب');
+      }
+    } catch {
+      setLateReasonError('تعذّر حفظ السبب — حاول مجدداً');
+    }
+  }
+
   async function handleVerify(token: string) {
     try {
       const res = await apiFetch("/api/attendance/scan", {
@@ -208,6 +247,19 @@ export default function EmployeeScanPage() {
           setScanMessage(isCheckIn ? 'تم تسجيل حضورك' : 'تم تسجيل خروجك');
           setScanColor(isCheckIn ? 'green' : 'blue');
 
+          // دخول متأخر: بطاقة كهرمانية ببيانات الخادم (المدة من بداية الدوام)
+          const isLate =
+            isCheckIn &&
+            data.attendance.status === 'LATE' &&
+            typeof data.attendance.id === 'number' &&
+            typeof data.attendance.lateDurationMinutes === 'number';
+          resetLateCard();
+          if (isLate) {
+            setLateAttendanceId(data.attendance.id);
+            setLateDurationMinutes(data.attendance.lateDurationMinutes);
+            setLateWorkStartTime(data.attendance.workStartTime || '');
+          }
+
           // إظهار رسالة النجاح الكبيرة وإيقاف الكاميرا فوراً
           setShowSuccess(true);
           setIsScanning(false);
@@ -216,7 +268,8 @@ export default function EmployeeScanPage() {
             setShowSuccess(false);
             setResult(null);
             setScanMessage('');
-          }, 8000);
+            resetLateCard();
+          }, isLate ? 30000 : 8000);
         } else {
           setErrorMessage(data.error || 'فشل تسجيل الحضور');
           setShowError(true);
@@ -251,12 +304,14 @@ export default function EmployeeScanPage() {
     setIsScanning(true);
     setResult(null);
     setShowSuccess(false);
+    resetLateCard();
   };
 
   const handleStop = () => {
     setIsScanning(false);
     setResult(null);
     setShowSuccess(false);
+    resetLateCard();
   };
 
   const handleLogout = async () => {
@@ -345,6 +400,44 @@ export default function EmployeeScanPage() {
               {scanColor === 'green' ? 'تم تسجيل حضورك بنجاح في النظام' : 'تم تسجيل خروجك بنجاح في النظام'}
             </p>
           </div>
+          {lateAttendanceId !== null && lateDurationMinutes !== null && (
+            <div className="mt-4 bg-amber-50 border border-amber-300 rounded-xl p-4">
+              <div className="flex items-center justify-center gap-2 text-amber-800 font-bold">
+                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+                <p>
+                  تم تسجيل حضورك الساعة {scanTime.slice(0, 5)}، بعد بداية الدوام بـ{' '}
+                  {formatDurationMinutes(lateDurationMinutes)}
+                </p>
+              </div>
+              <p className="text-xs text-amber-700 mt-1">
+                المدة محسوبة من بداية الدوام {lateWorkStartTime} لا من نهاية السماح.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 mt-3">
+                {LATE_REASON_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => selectLateReason(option.value)}
+                    disabled={lateReasonSaved}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors disabled:opacity-60 ${
+                      selectedLateReason === option.value
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-amber-700 mt-2">اختياري، ويراه المدير</p>
+              {lateReasonSaved && (
+                <p className="text-sm text-green-700 font-semibold mt-1">تم حفظ السبب</p>
+              )}
+              {lateReasonError && (
+                <p className="text-sm text-red-600 mt-1">{lateReasonError}</p>
+              )}
+            </div>
+          )}
         </div>
       )}
 

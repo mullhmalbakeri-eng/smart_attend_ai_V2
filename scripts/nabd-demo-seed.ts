@@ -287,7 +287,15 @@ async function main() {
         const inTs = atMinutes(day, arrival);
         const inStatus = computeAttendanceStatus('IN', inTs, settings);
         await demoPrisma.attendance.create({
-          data: { employeeId: employee.id, timestamp: inTs, date: inTs, type: 'IN', status: inStatus },
+          data: {
+            employeeId: employee.id,
+            timestamp: inTs,
+            date: inTs,
+            type: 'IN',
+            status: inStatus,
+            // يوم الثلج: أغلب متأخريه بسبب الطقس، وبعضهم بلا سبب
+            lateReason: isSnow && inStatus === 'LATE' && empIdx < 7 ? 'WEATHER' : null,
+          },
         });
 
         const outTs = atMinutes(day, 17 * 60 + rng() * 25);

@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, CheckCircle, XCircle, Sparkles } from "lucide-react";
 import { formatArabicDate } from "@/lib/format";
+import { LATE_REASON_OPTIONS, isLateReason, type LateReason } from "@/lib/late-reason";
+
+type LateReasonCounts = Record<LateReason | "EMPTY", number>;
 
 // بطاقة "نبض الشركة": تعرض اقتراح اليوم الاستثنائي (اقتراح فقط — لا قرار تلقائي)
 // وآخر 5 أيام معتمدة. للأدمن فقط؛ تختفي بصمت لغير الأدمن (403).
@@ -48,6 +51,7 @@ export default function NabdPulseCard() {
     buckets: MiniBucket[];
     thresholdMinutes: number | null;
     lateArrivalMinutes: number[];
+    lateReasonCounts: LateReasonCounts;
   } | null>(null);
   // سقف الإعفاء القابل للتحرير عند الاعتماد (HH:MM، فارغ = بلا سقف/السلوك القديم)
   const [capInput, setCapInput] = useState("");
@@ -86,19 +90,27 @@ export default function NabdPulseCard() {
         if (cancelled) return;
         // أوقات أول دخول للمتأخرين فعلياً (لعدّ المعفيّين عند أي سقف) — السجلات مرتبة تنازلياً،
         // فنمرّ بترتيب عكسي زمنياً ونأخذ أول IN لكل موظف.
-        const records: Array<{ employeeId?: number; user?: { id?: number }; type?: string; status?: string; timestamp?: string }> =
+        const records: Array<{ employeeId?: number; user?: { id?: number }; type?: string; status?: string; timestamp?: string; lateReason?: string | null }> =
           Array.isArray(json.records) ? json.records : [];
-        const firstInByEmployee = new Map<number, { status: string; ts: Date }>();
+        const firstInByEmployee = new Map<number, { status: string; ts: Date; lateReason: string | null }>();
         for (let i = records.length - 1; i >= 0; i--) {
           const record = records[i];
           const employeeId = record.employeeId ?? record.user?.id;
           if (record.type !== "IN" || typeof employeeId !== "number" || firstInByEmployee.has(employeeId)) continue;
           const ts = new Date(record.timestamp ?? "");
-          if (!Number.isNaN(ts.getTime())) firstInByEmployee.set(employeeId, { status: record.status ?? "", ts });
+          if (!Number.isNaN(ts.getTime()))
+            firstInByEmployee.set(employeeId, { status: record.status ?? "", ts, lateReason: record.lateReason ?? null });
         }
-        const lateArrivalMinutes = [...firstInByEmployee.values()]
-          .filter((entry) => entry.status === "LATE")
-          .map((entry) => entry.ts.getHours() * 60 + entry.ts.getMinutes() + entry.ts.getSeconds() / 60);
+        const lateEntries = [...firstInByEmployee.values()].filter((entry) => entry.status === "LATE");
+        const lateArrivalMinutes = lateEntries.map(
+          (entry) => entry.ts.getHours() * 60 + entry.ts.getMinutes() + entry.ts.getSeconds() / 60
+        );
+        // توزيع أسباب التأخير (عرض فقط — لا يؤثر في العتبة ولا في الإعفاء)
+        const lateReasonCounts: LateReasonCounts = { TRAFFIC: 0, WEATHER: 0, TRANSPORT: 0, PERSONAL: 0, EMPTY: 0 };
+        for (const entry of lateEntries) {
+          if (isLateReason(entry.lateReason)) lateReasonCounts[entry.lateReason]++;
+          else lateReasonCounts.EMPTY++;
+        }
         setMiniChart({
           date: suggestionDate,
           buckets: Array.isArray(json.summary?.arrivalBuckets) ? json.summary.arrivalBuckets : [],
@@ -107,6 +119,7 @@ export default function NabdPulseCard() {
               ? json.summary.lateThresholdMinutes
               : null,
           lateArrivalMinutes,
+          lateReasonCounts,
         });
       } catch {
         // المخطط اختياري — غيابه لا يعطل قرار الاعتماد
@@ -344,6 +357,15 @@ export default function NabdPulseCard() {
               <p className="text-[11px] text-slate-500 mt-1">
                 الأزرق: وصول في الوقت · المظلل: متأخرون (يُعفى من وصل عند السقف أو قبله إن اعتُمد اليوم) · الخط: بداية الدوام + السماح
               </p>
+              {miniChart && suggestion && miniChart.date === suggestion.date && (
+                <p className="text-[11px] text-slate-600 mt-1">
+                  ذكر السبب{" "}
+                  {miniChart.lateArrivalMinutes.length - miniChart.lateReasonCounts.EMPTY} من{" "}
+                  {miniChart.lateArrivalMinutes.length} متأخرين —{" "}
+                  {LATE_REASON_OPTIONS.map((option) => `${option.label} ${miniChart.lateReasonCounts[option.value]}`).join(" · ")}
+                  {" "}· بدون سبب {miniChart.lateReasonCounts.EMPTY}
+                </p>
+              )}
             </div>
           )}
           {message && (
