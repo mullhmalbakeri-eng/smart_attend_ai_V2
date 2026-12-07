@@ -46,6 +46,45 @@ function refuse(message: string): never {
   process.exit(1);
 }
 
+// وسائط التشغيل: --ref-date=YYYY-MM-DD (الافتراضي اليوم) و--seed=N (الافتراضي 20261205)
+// بنفس القيمتين يعطي التشغيلان بيانات متطابقة (تواريخ + RNG).
+// تُقبل الصيغتان: --key=value و--key value.
+function parseSeedRunArgs(argv: string[]): { refDate: Date; seed: number } {
+  let refDate = new Date();
+  refDate.setHours(0, 0, 0, 0);
+  let seed = 20261205;
+  const valueAfter = (flag: string): string | undefined => {
+    for (let i = 0; i < argv.length; i++) {
+      if (argv[i] === flag) return argv[i + 1];
+      if (argv[i].startsWith(`${flag}=`)) return argv[i].slice(flag.length + 1);
+    }
+    return undefined;
+  };
+  const refValue = valueAfter('--ref-date');
+  if (refValue !== undefined) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(refValue);
+    if (!match) refuse(`--ref-date يجب أن تكون بصيغة YYYY-MM-DD (وصل: ${refValue})`);
+    const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (
+      parsed.getFullYear() !== Number(match[1]) ||
+      parsed.getMonth() !== Number(match[2]) - 1 ||
+      parsed.getDate() !== Number(match[3])
+    ) {
+      refuse(`--ref-date تاريخ غير صالح: ${refValue}`);
+    }
+    refDate = parsed;
+  }
+  const seedValue = valueAfter('--seed');
+  if (seedValue !== undefined) {
+    const parsedSeed = Number(seedValue);
+    if (!Number.isInteger(parsedSeed)) refuse(`--seed يجب أن يكون عدداً صحيحاً (وصل: ${seedValue})`);
+    seed = parsedSeed;
+  }
+  return { refDate, seed };
+}
+
+const SEED_ARGS = parseSeedRunArgs(process.argv.slice(2));
+
 // ── Guard: never operate on dev.db ──────────────────────────────────────────
 if (
   path.basename(DEMO_DB) === 'dev.db' ||
@@ -83,16 +122,16 @@ function clamp(value: number, lo: number, hi: number): number {
 }
 
 /**
- * آخر `count` أيام عمل قبل تاريخ التشغيل (تواريخ نسبية دائماً): آخر يوم عمل
- * strictly قبل اليوم، ثم الرجوع للخلف. الجمعة (5) والسبت (6) عطلة ولا تدخل.
- * بهذا يبقى آخر يوم في بيانات الديمو دائماً هو آخر يوم عمل قبل اليوم الحالي،
- * ويبقى يوم الثلج (ضمن نافذة الأيام) داخل البيانات بتاريخه النسبي الجديد.
+ * آخر `count` أيام عمل قبل تاريخ مرجعي (تواريخ نسبية دائماً): آخر يوم عمل
+ * strictly قبل التاريخ المرجعي (--ref-date أو اليوم)، ثم الرجوع للخلف.
+ * الجمعة (5) والسبت (6) عطلة ولا تدخل. بهذا يبقى آخر يوم في بيانات الديمو
+ * هو آخر يوم عمل قبل المرجع، ويبقى يوم الثلج داخل البيانات بتاريخه النسبي.
  */
-function buildWorkdaysEndingBeforeToday(count: number): Date[] {
+function buildWorkdaysEndingBefore(refDate: Date, count: number): Date[] {
   const days: Date[] = [];
-  const d = new Date();
+  const d = new Date(refDate);
   d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - 1); // strictly قبل تاريخ التشغيل
+  d.setDate(d.getDate() - 1); // strictly قبل التاريخ المرجعي
   while (days.length < count) {
     const dow = d.getDay();
     if (dow !== 5 && dow !== 6) days.push(new Date(d));
@@ -113,7 +152,7 @@ function pct(value: number): string {
 }
 
 async function main() {
-  const rng = mulberry32(20261205);
+  const rng = mulberry32(SEED_ARGS.seed);
   const demoPrisma = new PrismaClient({
     datasources: { db: { url: DEMO_URL } },
   });
@@ -186,10 +225,10 @@ async function main() {
     }
 
     const settings = await getAttendanceSettings();
-    const workdays = buildWorkdaysEndingBeforeToday(WORKDAY_COUNT);
+    const workdays = buildWorkdaysEndingBefore(SEED_ARGS.refDate, WORKDAY_COUNT);
     console.log(
       `📅 نطاق الديمو النسبي: ${workdays[0].toDateString()} → ${workdays[workdays.length - 1].toDateString()} ` +
-        `(آخر يوم عمل قبل اليوم)`
+        `(آخر يوم عمل قبل المرجع) refDate=${formatDateKey(SEED_ARGS.refDate)} seed=${SEED_ARGS.seed}`
     );
 
     // وقت وصول شخصي لكل موظف (حوالي 09:05 ± 8 دقائق)
