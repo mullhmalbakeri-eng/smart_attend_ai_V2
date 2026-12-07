@@ -55,49 +55,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "هذا الحساب معطّل، تواصل مع الإدارة" }, { status: 403 });
     }
 
-    let dbToken = null;
-    if (decoded.screen === 'live-monitor') {
-      const sid = typeof decoded.sid === 'number' ? decoded.sid : null;
-      const screenRow = sid
-        ? await prisma.screenToken.findUnique({
-            where: { id: sid },
-            select: { id: true, revokedAt: true, expiresAt: true },
-          })
-        : null;
-      if (!screenRow || screenRow.revokedAt || (screenRow.expiresAt && screenRow.expiresAt <= new Date())) {
-        console.warn('[qr-scan] rejected reason=screen_token_invalid');
-        return NextResponse.json(
-          { error: 'رمز الشاشة لم يعد صالحاً — افتح رابط الشاشة الجديد من الإعدادات', reason: 'screen_token_invalid' },
-          { status: 401 }
-        );
-      }
-    } else {
-      if (employee.role?.toUpperCase() !== 'ADMIN') {
-        console.warn('[qr-scan] rejected reason=not_screen_token');
-        return NextResponse.json(
-          { error: 'هذا الرمز ليس رمز شاشة العرض — امسح الرمز المعروض على الشاشة', reason: 'not_screen_token' },
-          { status: 401 }
-        );
-      }
-      // مسار المدير فقط: رمز موظف مخزّن غير مستخدم وغير منتهٍ كما كان
-      dbToken = await prisma.qrToken.findFirst({
-        where: {
-          token: token,
-          isUsed: false,
-          expiresAt: {
-            gt: new Date()
-          }
-        }
-      });
-
-      if (!dbToken) {
-        return NextResponse.json(
-          {
-            error: 'QR Code منتهي الصلاحية أو مستخدم مسبقاً، يرجى مسح QR جديد'
-          },
-          { status: 400 }
-        );
-      }
+    // المقبول الوحيد: رمز شاشة موقّع بحقل مُصدِر (sid) لصف توكن شاشة نشط في القاعدة.
+    // رموز الموظفين (uid) مرفوضة لأي جلسة — حتى المدير — بعد حذف مسار توليدها.
+    if (decoded.screen !== 'live-monitor') {
+      console.warn('[qr-scan] rejected reason=not_screen_token');
+      return NextResponse.json(
+        { error: 'هذا الرمز ليس رمز شاشة العرض — امسح الرمز المعروض على الشاشة', reason: 'not_screen_token' },
+        { status: 401 }
+      );
+    }
+    const sid = typeof decoded.sid === 'number' ? decoded.sid : null;
+    const screenRow = sid
+      ? await prisma.screenToken.findUnique({
+          where: { id: sid },
+          select: { id: true, revokedAt: true, expiresAt: true },
+        })
+      : null;
+    if (!screenRow || screenRow.revokedAt || (screenRow.expiresAt && screenRow.expiresAt <= new Date())) {
+      console.warn('[qr-scan] rejected reason=screen_token_invalid');
+      return NextResponse.json(
+        { error: 'رمز الشاشة لم يعد صالحاً — افتح رابط الشاشة الجديد من الإعدادات', reason: 'screen_token_invalid' },
+        { status: 401 }
+      );
     }
 
     // تحقق من عدم التكرار خلال 5 دقائق
@@ -189,14 +168,6 @@ export async function POST(request: NextRequest) {
         employee: { select: { id: true, name: true } }
       }
     });
-
-    // علّم الـ token كمستخدم فوراً (فقط إذا كان من موظف)
-    if (dbToken) {
-      await prisma.qrToken.update({
-        where: { id: dbToken.id },
-        data: { isUsed: true }
-      });
-    }
 
     // نبض — فحص خفيف لليوم (يتخطى إن كان اليوم مفحوصاً مؤخراً)؛
     // لا يقرّر شيئاً تلقائياً، يكتفي باقتراح ينتظر موافقة الأدمن.

@@ -1,5 +1,4 @@
 import jwt from 'jsonwebtoken';
-import { prisma } from './prisma';
 
 // Strong secret key for QR token signing — إلزامي، بلا قيمة افتراضية
 const secretValue = process.env.QR_SECRET;
@@ -20,46 +19,6 @@ export interface QRTokenPayload {
 export interface QRSignedPayload extends QRTokenPayload {
   screen?: string;
   sid?: number;
-}
-
-/**
- * Generate QR token that expires in 30 seconds and save to database
- * @param employeeId Employee ID number
- * @returns JWT token string
- */
-export async function generateQRToken(employeeId: number): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
-  const expiresAt = new Date(now * 1000 + 30 * 1000); // 30 seconds from now
-  
-  const payload: QRTokenPayload = {
-    uid: String(employeeId),
-    iat: now,
-    exp: now + 30 // 30 seconds expiration
-  };
-
-  const token = jwt.sign(payload, QR_SECRET, {
-    algorithm: 'HS256'
-  });
-
-  // Save token to database
-  await prisma.qrToken.create({
-    data: {
-      token,
-      employeeId,
-      expiresAt
-    }
-  });
-
-  // Cleanup expired tokens
-  await prisma.qrToken.deleteMany({
-    where: {
-      expiresAt: {
-        lt: new Date()
-      }
-    }
-  });
-
-  return token;
 }
 
 /**
