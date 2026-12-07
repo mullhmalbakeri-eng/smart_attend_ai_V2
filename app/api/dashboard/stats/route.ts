@@ -1,61 +1,52 @@
 ﻿import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { formatDateKey } from "@/lib/nabd/exceptional-day";
+import { getAttendanceSettings } from "@/lib/attendance-logic";
+import { computeDaySummary } from "@/lib/day-summary";
 import { formatClockTime } from "@/lib/format";
 
+// إحصائيات اللوحة والمراقبة من الدالة اليومية المشتركة نفسها (lib/day-summary):
+// حاضرون = من لديهم أول دخول، غياب = النشطون − الحضور − الإجازة المعتمدة،
+// ومتأخر رسمي بأول دخول مع استثناء اليوم الاستثنائي المعتمد.
 export async function GET() {
   try {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const [totalEmployees, presentTodayResult, activeDepartments, recentCheckIns] =
-      await Promise.all([
-        prisma.employee.count(),
-        prisma.attendance.findMany({
-          where: { timestamp: { gte: today }, type: "IN" },
-          select: { employeeId: true },
-          distinct: ["employeeId"],
-        }),
-        prisma.department.count({
-          where: { employees: { some: {} } },
-        }),
-        prisma.attendance.findMany({
-          where: { timestamp: { gte: today } },
-          orderBy: { timestamp: 'desc' },
-          take: 10,
-          include: {
-            employee: {
-              include: { department: true }
-            }
-          }
-        }),
-      ]);
-
-    const lateToday = recentCheckIns.filter(r => r.status === 'LATE').length;
-    const presentToday = presentTodayResult.length;
-    const absentToday = Math.max(0, totalEmployees - presentToday);
-
-    // نبض: يوم استثنائي معتمد — التأخير مُعفى من العدّ
-    const todayKey = formatDateKey(today);
-    const dayFlag = await prisma.dayFlag.findUnique({ where: { date: todayKey } });
-    const lateExemptDay = dayFlag?.status === 'APPROVED';
+    const settings = await getAttendanceSettings();
+    const [summary, activeDepartments, recentCheckIns] = await Promise.all([
+      computeDaySummary(today, settings, false),
+      prisma.department.count({
+        where: { employees: { some: {} } },
+      }),
+      prisma.attendance.findMany({
+        where: { timestamp: { gte: today } },
+        orderBy: { timestamp: 'desc' },
+        take: 10,
+        include: {
+          employee: {
+            include: { department: true },
+          },
+        },
+      }),
+    ]);
 
     return NextResponse.json({
-      totalEmployees,
-      presentToday,
-      absentToday,
-      lateToday: lateExemptDay ? 0 : lateToday,
-      lateExempt: lateExemptDay ? lateToday : 0,
-      exceptionalDay: lateExemptDay,
+      totalEmployees: summary.activeEmployees,
+      presentToday: summary.checkIns,
+      absentToday: summary.absent,
+      lateToday: summary.late,
+      lateExempt: summary.lateExempt,
+      exceptionalDay: summary.exceptionalDay,
+      earlyLeaveToday: summary.earlyLeave,
       activeDepartments,
-      recentCheckIns: recentCheckIns.map(r => ({
+      recentCheckIns: recentCheckIns.map((r) => ({
         id: String(r.id),
         userName: r.employee?.name || 'غير معروف',
         department: r.employee?.department?.name || '',
         time: formatClockTime(r.timestamp),
         type: r.type,
-        status: r.status
-      }))
+        status: r.status,
+      })),
     });
   } catch (error) {
     console.error("Dashboard stats error:", error);

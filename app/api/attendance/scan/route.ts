@@ -5,7 +5,8 @@ import { arEG } from "date-fns/locale";
 import { verifySession } from "@/lib/auth";
 import { verifyQRTokenWithReason, type QRRejectReason } from "@/lib/qr-engine";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
-import { runNabdForDate, formatDateKey } from "@/lib/nabd/exceptional-day";
+import { runNabdForDate, formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
+import { decideScanType } from "@/lib/day-summary";
 
 export async function POST(request: NextRequest) {
   try {
@@ -103,31 +104,58 @@ export async function POST(request: NextRequest) {
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
 
-    const lastAttendance = await prisma.attendance.findFirst({
+    const settings = await getAttendanceSettings();
+
+    const todayRecords = await prisma.attendance.findMany({
       where: {
         employeeId: employee.id,
         timestamp: { gte: today, lt: tomorrow }
       },
-      orderBy: { timestamp: 'desc' }
+      select: { type: true }
     });
+    const hasInToday = todayRecords.some((r) => r.type === 'IN');
+    const hasOutToday = todayRecords.some((r) => r.type === 'OUT');
 
- if (lastAttendance && lastAttendance.type === 'OUT') {
-  return NextResponse.json({
-    error: "🎉 لقد أكملت يومك بنجاح! سجلت دخولاً وخروجاً اليوم.",
-    type: "completed"
-  }, { status: 429 });
-}
+    const decision = decideScanType(new Date(), settings, hasInToday, hasOutToday);
+    if (decision === 'COMPLETED') {
+      return NextResponse.json({
+        error: "🎉 لقد أكملت يومك بنجاح! سجلت دخولاً وخروجاً اليوم.",
+        type: "completed"
+      }, { status: 429 });
+    }
+    const attendanceType = decision;
 
-const attendanceType = !lastAttendance ? 'IN' : 'OUT';
+    // سياق الدخول: إجازة معتمدة اليوم أو عطلة أسبوعية — يُسجَّل ولا يُحسب تأخيراً
+    const todayKey = formatDateKey(today);
+    const weekendToday = isWeekend(todayKey);
+    const approvedLeaveToday = attendanceType === 'IN'
+      ? await prisma.leaveRequest.findFirst({
+          where: {
+            employeeId: employee.id,
+            status: 'APPROVED',
+            startDate: { lt: tomorrow },
+            endDate: { gte: today },
+          },
+          select: { id: true },
+        })
+      : null;
+    const notCountedLate = attendanceType === 'IN' && (approvedLeaveToday !== null || weekendToday);
 
     // رسالة مختلفة لكل حالة
-    const message = attendanceType === 'IN' 
-      ? 'تم تسجيل الحضور بنجاح' 
-      : 'تم تسجيل الخروج بنجاح';
+    const message =
+      attendanceType === 'IN'
+        ? approvedLeaveToday
+          ? 'تم تسجيل حضورك — أنت في إجازة معتمدة اليوم'
+          : weekendToday
+            ? 'تم تسجيل حضورك — يوم عطلة'
+            : 'تم تسجيل الحضور بنجاح'
+        : hasInToday
+          ? 'تم تسجيل الخروج بنجاح'
+          : 'تم تسجيل الخروج (بلا تسجيل دخول اليوم)';
 
-    // جلب إعدادات الشركة وحساب الحضور بالمنطق الموحد (lib/attendance-logic)
-    const settings = await getAttendanceSettings();
-    const attendanceStatus = computeAttendanceStatus(attendanceType, new Date(), settings);
+    // الحالة تُحسب في الخادم دائماً؛ سياق الإجازة/العطلة لا يُحسب تأخيراً
+    const computedStatus = computeAttendanceStatus(attendanceType, new Date(), settings);
+    const attendanceStatus = notCountedLate ? 'ON_TIME' : computedStatus;
 
     // إنشاء سجل الحضور
     const attendance = await prisma.attendance.create({

@@ -3,164 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { format } from "date-fns";
 import { arEG } from "date-fns/locale";
-import { getAttendanceSettings, computeAttendanceStatus, type AttendanceSettings } from "@/lib/attendance-logic";
+import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
+import { computeDaySummary, previousWorkday } from "@/lib/day-summary";
 import { verifySession } from "@/lib/auth";
-import { formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
+import { formatDateKey, isValidDateKey, isWeekend, parseDateKey } from "@/lib/nabd/exceptional-day";
 import { formatArabicDateShort, formatClockTime } from "@/lib/format";
-
-function parseHHMMToMinutes(value: string | null | undefined, fallback: number): number {
-  const match = /^(\d{1,2}):(\d{2})$/.exec(value ?? '');
-  if (!match) return fallback;
-  const h = Number(match[1]);
-  const m = Number(match[2]);
-  return h > 23 || m > 59 ? fallback : h * 60 + m;
-}
-
-export interface DayAttendanceSummary {
-  date: string;
-  checkIns: number;
-  onTime: number;
-  late: number;
-  lateExempt: number;
-  out: number;
-  earlyLeave: number;
-  absent: number;
-  onLeave: number;
-  activeEmployees: number;
-  exceptionalDay: boolean;
-  lateRatio: number;
-  lateThresholdMinutes: number;
-  workEndMinutes: number;
-  arrivalBuckets: Array<{ startMinutes: number; count: number; exemptCount: number; lateCount: number }>;
-}
-
-/**
- * ملخص يوم لكل موظف: صف الحضور من أول دخول IN فقط لكل موظف نشط،
- * وصف الخروج من آخر خروج، والغياب = النشطون − من لديهم دخول − من في إجازة معتمدة.
- */
-async function computeDaySummary(
-  day: Date,
-  settings: AttendanceSettings,
-  includeBuckets: boolean,
-  scopeEmployeeIds?: number[]
-): Promise<DayAttendanceSummary> {
-  const start = new Date(day);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  const dateKey = formatDateKey(start);
-
-  const [activeEmployees, ins, outs, flag, leaves] = await Promise.all([
-    prisma.employee.findMany({
-      where: { isActive: true, ...(scopeEmployeeIds ? { id: { in: scopeEmployeeIds } } : {}) },
-      select: { id: true },
-    }),
-    prisma.attendance.findMany({
-      where: { timestamp: { gte: start, lt: end }, type: 'IN' },
-      select: { employeeId: true, timestamp: true },
-      orderBy: { timestamp: 'asc' },
-    }),
-    prisma.attendance.findMany({
-      where: { timestamp: { gte: start, lt: end }, type: 'OUT' },
-      select: { employeeId: true, timestamp: true },
-      orderBy: { timestamp: 'asc' },
-    }),
-    prisma.dayFlag.findUnique({ where: { date: dateKey } }),
-    prisma.leaveRequest.findMany({
-      where: { status: 'APPROVED', startDate: { lt: end }, endDate: { gte: start } },
-      select: { employeeId: true },
-    }),
-  ]);
-
-  const activeIds = new Set(activeEmployees.map((e) => e.id));
-  const exceptionalDay = flag?.status === 'APPROVED';
-
-  const firstIn = new Map<number, Date>();
-  for (const row of ins) {
-    if (!activeIds.has(row.employeeId)) continue;
-    if (!firstIn.has(row.employeeId)) firstIn.set(row.employeeId, row.timestamp);
-  }
-  const lastOut = new Map<number, Date>();
-  for (const row of outs) {
-    if (!activeIds.has(row.employeeId)) continue;
-    lastOut.set(row.employeeId, row.timestamp);
-  }
-
-  let onTime = 0;
-  let late = 0;
-  let lateExempt = 0;
-  const bucketMap = new Map<number, { count: number; exemptCount: number; lateCount: number }>();
-  for (const ts of firstIn.values()) {
-    const status = computeAttendanceStatus('IN', ts, settings);
-    const exempt = exceptionalDay && status === 'LATE';
-    if (status === 'ON_TIME') onTime++;
-    else if (status === 'LATE' && exempt) lateExempt++;
-    else if (status === 'LATE') late++;
-    if (includeBuckets) {
-      const minutes = ts.getHours() * 60 + ts.getMinutes() + ts.getSeconds() / 60;
-      const bucketStart = Math.floor(minutes / 10) * 10;
-      const bucket = bucketMap.get(bucketStart) ?? { count: 0, exemptCount: 0, lateCount: 0 };
-      bucket.count++;
-      if (status === 'LATE') bucket.lateCount++;
-      if (exempt) bucket.exemptCount++;
-      bucketMap.set(bucketStart, bucket);
-    }
-  }
-
-  let earlyLeave = 0;
-  for (const ts of lastOut.values()) {
-    if (computeAttendanceStatus('OUT', ts, settings) === 'EARLY_LEAVE') earlyLeave++;
-  }
-
-  const onLeaveIds = new Set(
-    leaves.map((l) => l.employeeId).filter((id) => activeIds.has(id))
-  );
-  const checkIns = firstIn.size;
-  const lateTotal = late + lateExempt;
-
-  const arrivalBuckets: DayAttendanceSummary['arrivalBuckets'] = [];
-  if (includeBuckets && bucketMap.size > 0) {
-    const starts = [...bucketMap.keys()].sort((a, b) => a - b);
-    for (let b = starts[0]; b <= starts[starts.length - 1]; b += 10) {
-      const bucket = bucketMap.get(b) ?? { count: 0, exemptCount: 0, lateCount: 0 };
-      arrivalBuckets.push({
-        startMinutes: b,
-        count: bucket.count,
-        exemptCount: bucket.exemptCount,
-        lateCount: bucket.lateCount,
-      });
-    }
-  }
-
-  return {
-    date: dateKey,
-    checkIns,
-    onTime,
-    late,
-    lateExempt,
-    out: lastOut.size,
-    earlyLeave,
-    absent: Math.max(0, activeIds.size - checkIns - onLeaveIds.size),
-    onLeave: onLeaveIds.size,
-    activeEmployees: activeIds.size,
-    exceptionalDay,
-    lateRatio: checkIns > 0 ? lateTotal / checkIns : 0,
-    lateThresholdMinutes:
-      parseHHMMToMinutes(settings.workStartTime, 9 * 60) + settings.gracePeriodMinutes,
-    workEndMinutes: parseHHMMToMinutes(settings.workEndTime, 17 * 60),
-    arrivalBuckets,
-  };
-}
-
-/** آخر يوم عمل (بلا جمعة/سبت) قبل التاريخ المعطى حصراً */
-function previousWorkday(day: Date): Date {
-  const cursor = new Date(day);
-  cursor.setHours(0, 0, 0, 0);
-  do {
-    cursor.setDate(cursor.getDate() - 1);
-  } while (isWeekend(formatDateKey(cursor)));
-  return cursor;
-}
 
 export async function GET(request: NextRequest) {
   try {
@@ -168,7 +15,8 @@ export async function GET(request: NextRequest) {
     const date = searchParams.get('date');
     const employeeId = searchParams.get('employeeId');
 
-    const targetDate = date ? new Date(date) : new Date();
+    // مفتاح YYYY-MM-DD يُبنى محلياً (لا UTC) حتى لا ينزاح اليوم باختلاف منطقة الخادم
+    const targetDate = date && isValidDateKey(date) ? parseDateKey(date) : new Date();
     targetDate.setHours(0, 0, 0, 0);
     const nextDay = new Date(targetDate);
     nextDay.setDate(nextDay.getDate() + 1);
@@ -213,10 +61,30 @@ export async function GET(request: NextRequest) {
     const dayFlag = await prisma.dayFlag.findUnique({ where: { date: dateKey } });
     const lateExemptDay = dayFlag?.status === 'APPROVED';
 
+    // شارات خاصة: حضور أثناء إجازة معتمدة/في عطلة لا يُحسب تأخيراً، وخروج بلا دخول
+    const weekendDay = isWeekend(dateKey);
+    const approvedLeaves = await prisma.leaveRequest.findMany({
+      where: { status: 'APPROVED', startDate: { lt: nextDay }, endDate: { gte: targetDate } },
+      select: { employeeId: true },
+    });
+    const onLeaveIds = new Set(approvedLeaves.map((l) => l.employeeId));
+    const inTodayIds = new Set(
+      attendances.filter((r) => r.type === 'IN').map((r) => r.employeeId)
+    );
+
     const records = attendances.map(record => {
       // الحالة تُحسب بالمنطق الموحد (CompanySettings) وليس من الحالة المخزّنة
       const status = computeAttendanceStatus(record.type, record.timestamp, settings);
       const exempt = lateExemptDay && status === 'LATE';
+      const onLeave = onLeaveIds.has(record.employeeId);
+      const specialBadge =
+        record.type === 'IN' && status === 'LATE' && (onLeave || weekendDay)
+          ? onLeave
+            ? 'حضور أثناء إجازة'
+            : 'حضور في عطلة'
+          : record.type === 'OUT' && !inTodayIds.has(record.employeeId)
+            ? 'خروج بلا دخول'
+            : null;
       return {
         id: record.id,
         employeeId: record.employeeId,
@@ -234,9 +102,9 @@ export async function GET(request: NextRequest) {
         time: formatClockTime(record.timestamp),
         formattedDate: formatArabicDateShort(record.timestamp),
         statusBadge: {
-          text: exempt
+          text: specialBadge ?? (exempt
             ? 'تأخير مُعفى: يوم استثنائي'
-            : status === 'ON_TIME' ? 'في الوقت' : status === 'LATE' ? 'متأخر' : status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج',
+            : status === 'ON_TIME' ? 'في الوقت' : status === 'LATE' ? 'متأخر' : status === 'EARLY_LEAVE' ? 'مغادرة مبكرة' : 'خروج'),
           color: 'green', bgColor: '', textColor: '', borderColor: ''
         }
       };
