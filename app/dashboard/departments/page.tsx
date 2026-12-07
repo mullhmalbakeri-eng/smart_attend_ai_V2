@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,21 +36,22 @@ export default function DepartmentsPage() {
   const [formData, setFormData] = useState({ name: "", manager: "" });
   const { addToast } = useToast();
 
-  useEffect(() => {
-    fetchDepartments();
-  }, []);
-
-  const fetchDepartments = async () => {
+  const fetchDepartments = useCallback(async () => {
     try {
       const res = await apiFetch("/api/departments");
       const data = await res.json();
       setDepartments(data);
     } catch {
       addToast({ title: "خطأ", description: "فشل تحميل الأقسام", type: "error" });
-    } finally {
-      setLoading(false);
     }
-  };
+    setLoading(false);
+  }, [addToast]);
+
+  useEffect(() => {
+    void (async () => {
+      await fetchDepartments();
+    })();
+  }, [fetchDepartments]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

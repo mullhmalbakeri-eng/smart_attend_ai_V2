@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { Search, Plus, Edit, Trash2, X, User, Mail, Shield, RotateCcw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/fetcher';
@@ -22,6 +22,8 @@ interface Department {
   name: string;
 }
 
+const emptySubscribe = () => () => undefined;
+
 export default function UsersTable() {
   const router = useRouter();
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -37,7 +39,8 @@ export default function UsersTable() {
     departmentId: '',
     password: ''
   });
-  const [isMounted, setIsMounted] = useState(false);
+  // mounted بعد الهيدريشن فقط — بلا setState داخل effect
+  const isMounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [user, setUser] = useState<{ role?: string } | null>(null);
   const [disableModal, setDisableModal] = useState<{ open: boolean; employee: Employee | null }>({
     open: false,
@@ -45,7 +48,6 @@ export default function UsersTable() {
   });
 
   useEffect(() => {
-    setIsMounted(true);
     const fetchUser = async () => {
       try {
         const res = await apiFetch('/api/auth/me');
@@ -60,12 +62,7 @@ export default function UsersTable() {
     fetchUser();
   }, []);
 
-  useEffect(() => {
-    fetchEmployees();
-    fetchDepartments();
-  }, []);
-
-  const fetchEmployees = async () => {
+  const fetchEmployees = useCallback(async () => {
     try {
       const response = await apiFetch('/api/employees?status=all');
       if (response.ok) {
@@ -74,12 +71,11 @@ export default function UsersTable() {
       }
     } catch (error) {
       console.error('Error fetching employees:', error);
-    } finally {
-      setLoading(false);
     }
-  };
+    setLoading(false);
+  }, []);
 
-  const fetchDepartments = async () => {
+  const fetchDepartments = useCallback(async () => {
     try {
       const response = await apiFetch('/api/departments');
       if (response.ok) {
@@ -89,7 +85,14 @@ export default function UsersTable() {
     } catch (error) {
       console.error('Error fetching departments:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      await fetchEmployees();
+      await fetchDepartments();
+    })();
+  }, [fetchEmployees, fetchDepartments]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
