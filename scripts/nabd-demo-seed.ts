@@ -219,7 +219,8 @@ async function main() {
           email: isDemoAdmin ? ADMIN_EMAIL : `demo${i + 1}@nabd.local`,
           name: isDemoAdmin ? 'مدير الديمو' : `موظف الديمو ${i + 1}`,
           password: isDemoAdmin ? adminPasswordHash : employeePasswordHash,
-          role: i < 5 ? 'ADMIN' : 'EMPLOYEE',
+          // المدير الوحيد هو admin-demo — البقية EMPLOYEE حتى لا تختلط الأدوار في التجارب
+          role: isDemoAdmin ? 'ADMIN' : 'EMPLOYEE',
           departmentId: departments[i % departments.length].id,
           isActive: true,
           annualLeaveBalance: 21,
