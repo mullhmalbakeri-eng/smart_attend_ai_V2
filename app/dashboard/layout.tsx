@@ -55,7 +55,11 @@ export default function DashboardLayout({
           if (cancelled) return;
           if (!redirectingToLogin.current) {
             redirectingToLogin.current = true;
-            router.replace('/login');
+            router.replace(
+              pathname.startsWith('/dashboard')
+                ? `/login?next=${encodeURIComponent(pathname)}`
+                : '/login'
+            );
           }
           return;
         }

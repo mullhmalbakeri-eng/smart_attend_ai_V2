@@ -19,6 +19,21 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+// الوجهة بعد الدخول من ?next=... — داخلية فقط وتحت /dashboard
+// (غير ذلك /dashboard الافتراضية) حتى لا تكون إعادة توجيه مفتوحة.
+function getSafeNextPath(): string {
+  try {
+    const raw = new URLSearchParams(window.location.search).get("next");
+    if (!raw) return "/dashboard";
+    const url = new URL(raw, window.location.origin);
+    if (url.origin !== window.location.origin) return "/dashboard";
+    const path = `${url.pathname}${url.search}`;
+    return path.startsWith("/dashboard") ? path : "/dashboard";
+  } catch {
+    return "/dashboard";
+  }
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [formData, setFormData] = useState<LoginFormData>({
@@ -37,7 +52,7 @@ export default function LoginPage() {
       try {
         const res = await apiFetch('/api/auth/me', { cache: 'no-store' });
         if (cancelled || !res.ok) return; // 401: /me مسح الكوكي القديم
-        router.replace('/dashboard');
+        router.replace(getSafeNextPath());
       } catch {
         // نبقى في /login
       }
@@ -97,7 +112,7 @@ export default function LoginPage() {
 
       if (response.ok) {
         // الكوكي الموقّعة (httpOnly) بيضبطها السيرفر تلقائياً — ما في داعي لـ localStorage
-        router.push('/dashboard');
+        router.push(getSafeNextPath());
       } else {
         // Silent handling - no console output
         setError(data.error || "فشل تسجيل الدخول");

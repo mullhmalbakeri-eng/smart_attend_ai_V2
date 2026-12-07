@@ -31,10 +31,10 @@ export default function EmployeeScanPage() {
           const data = await res.json();
           setEmployeeName(data.user.name);
         } else {
-          router.push('/login');
+          router.push(`/login?next=${encodeURIComponent('/dashboard/scan')}`);
         }
       } catch {
-        router.push('/login');
+        router.push(`/login?next=${encodeURIComponent('/dashboard/scan')}`);
       }
     };
     loadUser();
@@ -261,7 +261,7 @@ export default function EmployeeScanPage() {
 
   const handleLogout = async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
+    router.push(`/login?next=${encodeURIComponent('/dashboard/scan')}`);
   };
 
   return (

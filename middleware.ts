@@ -88,7 +88,10 @@ export async function middleware(request: NextRequest) {
 
   // ---------- Dashboard pages ----------
   if (!session) {
+    // غير المسجّل إلى الدخول، مع الاحتفاظ بالوجهة المطلوبة (مثلاً صفحة المسح
+    // عند فتح الـ PWA من start_url) ليعود إليها بعد الدخول.
     const loginUrl = new URL('/login', request.url);
+    loginUrl.searchParams.set('next', `${pathname}${request.nextUrl.search}`);
     return NextResponse.redirect(loginUrl);
   }
 
