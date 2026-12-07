@@ -78,13 +78,22 @@ export async function PATCH(req: Request) {
       );
     }
 
+    const newRole = data.role || 'EMPLOYEE';
+    const existing = await prisma.employee.findUnique({
+      where: { id },
+      select: { role: true },
+    });
+    // تغيير كلمة المرور أو الدور يُبطل كل الجلسات الأقدم للموظف فوراً
+    const invalidatesSessions = Boolean(data.password) || existing?.role !== newRole;
+
     const employee = await prisma.employee.update({
       where: { id },
       data: {
         name: data.name,
-        role: data.role || 'EMPLOYEE',
+        role: newRole,
         departmentId,
         ...(data.password ? { password: await bcrypt.hash(data.password, 10) } : {}),
+        ...(invalidatesSessions ? { tokenVersion: { increment: 1 } } : {}),
       },
       select: employeeSelect,
     });

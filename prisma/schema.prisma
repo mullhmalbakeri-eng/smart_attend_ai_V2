@@ -16,6 +16,8 @@ model Employee {
   departmentId       Int
   annualLeaveBalance Int            @default(21)
   isActive           Boolean        @default(true)
+  // نسخة الجلسة: زيادتها (تغيير كلمة المرور/الدور/التعطيل) تُبطل كل التوكنات الأقدم
+  tokenVersion       Int            @default(0)
   createdAt          DateTime       @default(now())
   attendances        Attendance[]
   qrTokens           QrToken[]

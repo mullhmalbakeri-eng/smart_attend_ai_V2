@@ -1,5 +1,66 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySession } from '@/lib/auth';
+import { jwtVerify } from 'jose';
+
+// الـproxy لا يستطيع استخدام Prisma (يعمل خارج Node الكامل هنا)، لذا:
+// 1) نتحقق من توقيع JWT وصلاحيته محلياً، ثم
+// 2) نتحقق قاعدياً (نشط + tokenVersion) عبر جلب داخلي لـ/api/auth/me
+//    (مسار عام في الـmiddleware فلا تكرار) — والراوترات نفسها تعيد التحقق
+//    القاعدي عبر verifySession في lib/auth قبل أي بيانات.
+
+const sessionSecretValue = process.env.SESSION_SECRET;
+const sessionSecret = sessionSecretValue
+  ? new TextEncoder().encode(sessionSecretValue)
+  : null;
+
+interface MiddlewareSession {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+}
+
+async function verifySignature(token: string): Promise<MiddlewareSession | null> {
+  if (!sessionSecret) return null;
+  try {
+    const { payload } = await jwtVerify(token, sessionSecret);
+    return {
+      id: Number(payload.id),
+      email: String(payload.email ?? ''),
+      name: String(payload.name ?? ''),
+      role: String(payload.role ?? ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveDbSession(
+  request: NextRequest,
+  token: string
+): Promise<MiddlewareSession | null> {
+  const signed = await verifySignature(token);
+  if (!signed) return null;
+  try {
+    const res = await fetch(new URL('/api/auth/me', request.url), {
+      headers: { cookie: `auth-token=${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      user?: { id: number; email: string; name: string; role: string };
+    } | null;
+    if (!data?.user) return signed;
+    return {
+      id: data.user.id,
+      email: data.user.email,
+      name: data.user.name,
+      role: data.user.role,
+    };
+  } catch {
+    // تعذر الجلب الداخلي: fallback للتوقيع فقط؛ الراوترات واللوحة تتحققان قاعدياً أيضاً
+    return signed;
+  }
+}
 
 const ADMIN_ONLY_DASHBOARD_PATHS = [
   '/dashboard/users',
@@ -45,7 +106,6 @@ export async function middleware(request: NextRequest) {
   }
 
   const token = request.cookies.get('auth-token')?.value;
-  const session = token ? await verifySession(token) : null;
 
   // ---------- API routes ----------
   if (pathname.startsWith('/api/')) {
@@ -58,17 +118,23 @@ export async function middleware(request: NextRequest) {
       return NextResponse.next();
     }
 
+    // مسارات الشاشة العامة تمر إلى الراوتر فقط؛ الراوتر يتحقق من التوكن في القاعدة
+    // (هاش + إلغاء + انتهاء). لا يوجد أي قبول بالتوقيع وحده (توكنات JWT قديمة بلا صف مستحيلة).
+    const isScreenGet =
+      request.method === 'GET' && DISPLAY_SCREEN_API_PATHS.has(pathname);
+    const isScreenExchange =
+      request.method === 'POST' &&
+      pathname === '/api/attendance/screen-token/exchange';
+    if (isScreenGet || isScreenExchange) {
+      return NextResponse.next();
+    }
+
+    if (!token) {
+      return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+    }
+
+    const session = await resolveDbSession(request, token);
     if (!session) {
-      // مسارات الشاشة العامة تمر إلى الراوتر فقط؛ الراوتر يتحقق من التوكن في القاعدة
-      // (هاش + إلغاء + انتهاء). لا يوجد أي قبول بالتوقيع وحده (توكنات JWT قديمة بلا صف مستحيلة).
-      const isScreenGet =
-        request.method === 'GET' && DISPLAY_SCREEN_API_PATHS.has(pathname);
-      const isScreenExchange =
-        request.method === 'POST' &&
-        pathname === '/api/attendance/screen-token/exchange';
-      if (isScreenGet || isScreenExchange) {
-        return NextResponse.next();
-      }
       return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
     }
 
@@ -87,6 +153,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // ---------- Dashboard pages ----------
+  const session = token ? await resolveDbSession(request, token) : null;
   if (!session) {
     // غير المسجّل إلى الدخول، مع الاحتفاظ بالوجهة المطلوبة (مثلاً صفحة المسح
     // عند فتح الـ PWA من start_url) ليعود إليها بعد الدخول.

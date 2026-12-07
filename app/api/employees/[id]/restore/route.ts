@@ -16,7 +16,8 @@ export async function POST(
 
     const employee = await prisma.employee.update({
       where: { id },
-      data: { isActive: true },
+      // إعادة التفعيل لا تُحيي الجلسات الأقدم — تبقى مبطلة
+      data: { isActive: true, tokenVersion: { increment: 1 } },
       select: {
         id: true,
         name: true,

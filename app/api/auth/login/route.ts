@@ -97,6 +97,7 @@ export async function POST(request: NextRequest) {
       email: user.email,
       name: user.name,
       role: user.role,
+      v: user.tokenVersion,
     });
 
     const response = NextResponse.json({
@@ -120,7 +121,9 @@ export async function POST(request: NextRequest) {
       httpOnly: true,
       path: '/',
       sameSite: 'none',
-      maxAge: 60 * 60 * 24, // 24 ساعة
+      // EMPLOYEE: 30 يوماً (يوافق مدة الـJWT) — ADMIN: 24 ساعة كما كان
+      maxAge:
+        user.role?.toUpperCase() === 'EMPLOYEE' ? 60 * 60 * 24 * 30 : 60 * 60 * 24,
       secure: true, // دائماً true للعمل مع ngrok HTTPS
     });
 

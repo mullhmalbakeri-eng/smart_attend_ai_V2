@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 // تعطيل موظف (soft delete) — بلا حذف بيانات الحضور
 export async function DELETE(
@@ -17,7 +18,8 @@ export async function DELETE(
 
     const employee = await prisma.employee.update({
       where: { id },
-      data: { isActive: false },
+      // التعطيل يُبطل الجلسات فوراً (ولا تُحيا بإعادة التفعيل)
+      data: { isActive: false, tokenVersion: { increment: 1 } },
       select: {
         id: true,
         name: true,
@@ -55,12 +57,21 @@ export async function PATCH(
     const body = await request.json();
     const { name, role, departmentId, password } = body;
 
+    const existing = await prisma.employee.findUnique({
+      where: { id },
+      select: { role: true },
+    });
+    // تغيير كلمة المرور أو الدور يُبطل كل الجلسات الأقدم للموظف فوراً
+    const invalidatesSessions =
+      Boolean(password) || (role !== undefined && existing?.role !== role);
+
     const updateData: Prisma.EmployeeUncheckedUpdateInput = {
       name,
       role,
       departmentId: parseInt(departmentId)
     };
-    if (password) updateData.password = password;
+    if (password) updateData.password = await bcrypt.hash(password, 10);
+    if (invalidatesSessions) updateData.tokenVersion = { increment: 1 };
 
     const employee = await prisma.employee.update({
       where: { id },
