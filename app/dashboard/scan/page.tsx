@@ -200,42 +200,42 @@ export default function EmployeeScanPage() {
           // const audio = new Audio('/success-sound.mp3');
           // audio.play().catch(e => console.log('Audio play failed:', e));
           
-          // Set success state and time
-          const currentTime = new Date().toLocaleTimeString('ar-SA');
-          setScanTime(currentTime);
-          
+          // وقت الخادم من استجابة الـ API (ساعة الخادم هي المرجع — لا ساعة الموبايل)
+          setScanTime(data.attendance.time || new Date().toLocaleTimeString('ar-SA'));
+
           // تمييز بين IN و OUT في الرسالة والألوان
           const isCheckIn = data.attendance.type === 'IN';
-          setScanMessage(isCheckIn ? '✅ تم تسجيل الحضور' : '🚪 تم تسجيل الخروج');
+          setScanMessage(isCheckIn ? 'تم تسجيل حضورك' : 'تم تسجيل خروجك');
           setScanColor(isCheckIn ? 'green' : 'blue');
 
+          // إظهار رسالة النجاح الكبيرة وإيقاف الكاميرا فوراً
+          setShowSuccess(true);
+          setIsScanning(false);
 
-          // حل مشكلة التجمد - clearTimeout صحيح
-          const timer = setTimeout(() => {
+          setTimeout(() => {
             setShowSuccess(false);
             setResult(null);
-            setIsScanning(false);
             setScanMessage('');
-          }, 5000);
-
-          return () => clearTimeout(timer); // تنظيف عند unmount
+          }, 8000);
         } else {
-          console.error('API returned error:', data.error);
           setErrorMessage(data.error || 'فشل تسجيل الحضور');
           setShowError(true);
-          setTimeout(() => setShowError(false), 5000);
+          setResult(null); // إعادة تشغيل الكاميرا تلقائياً للمحاولة التالية
+          setTimeout(() => setShowError(false), 8000);
         }
       } else {
         const errData = await res.json();
         setErrorMessage(errData.error || 'خطأ في الاتصال بالخادم');
         setShowError(true);
-        setTimeout(() => setShowError(false), 5000);
+        setResult(null); // إعادة تشغيل الكاميرا تلقائياً للمحاولة التالية
+        setTimeout(() => setShowError(false), 8000);
       }
     } catch (error) {
       console.error("API Error:", error);
       setErrorMessage('خطأ في الاتصال بالخادم');
       setShowError(true);
-      setTimeout(() => setShowError(false), 5000);
+      setResult(null);
+      setTimeout(() => setShowError(false), 8000);
     }
   }
 
@@ -333,11 +333,11 @@ export default function EmployeeScanPage() {
       {showSuccess && (
         <div className={`m-4 bg-white border ${scanColor === 'green' ? 'border-green-200' : 'border-blue-200'} rounded-3xl p-6 text-center shadow-sm`}>
           <div className="flex items-center justify-center gap-4 mb-4">
-            <CheckCircle className={`w-12 h-12 ${scanColor === 'green' ? 'text-green-600' : 'text-blue-600'}`} />
+            <CheckCircle className={`w-16 h-16 shrink-0 ${scanColor === 'green' ? 'text-green-600' : 'text-blue-600'}`} />
             <div className="text-right">
-              <h2 className={`text-2xl font-bold ${scanColor === 'green' ? 'text-green-700' : 'text-blue-700'} mb-2`}>{scanMessage}</h2>
-              <p className={`text-lg ${scanColor === 'green' ? 'text-green-700' : 'text-blue-700'}`}>مرحباً بك يا {employeeName}</p>
-              <p className={`text-md ${scanColor === 'green' ? 'text-green-600' : 'text-blue-600'} mt-2`}>الوقت: {scanTime}</p>
+              <h2 className={`text-4xl font-black ${scanColor === 'green' ? 'text-green-700' : 'text-blue-700'} mb-2`}>{scanMessage}</h2>
+              <p className={`text-2xl font-bold ${scanColor === 'green' ? 'text-green-700' : 'text-blue-700'}`}>مرحباً بك يا {employeeName}</p>
+              <p className={`text-xl ${scanColor === 'green' ? 'text-green-600' : 'text-blue-600'} mt-2`}>الوقت: {scanTime}</p>
             </div>
           </div>
           <div className={`${scanColor === 'green' ? 'bg-green-50 border-green-200' : 'bg-blue-50 border-blue-200'} rounded-xl p-4 border`}>
