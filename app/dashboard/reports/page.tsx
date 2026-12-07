@@ -14,10 +14,7 @@ import {
   FileText,
   Building2,
   Activity,
-  ArrowUpRight,
-  ArrowDownRight,
-  ShieldCheck,
-  Minus
+  ShieldCheck
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 
@@ -77,6 +74,7 @@ interface AttendanceSummary extends DayCounts {
   date: string;
   total: number;
   lateThresholdMinutes: number;
+  workEndMinutes: number;
   arrivalBuckets: ArrivalBucket[];
   previousDate: string | null;
   previous: DayCounts | null;
@@ -97,6 +95,7 @@ const EMPTY_SUMMARY: AttendanceSummary = {
   lateRatio: 0,
   total: 0,
   lateThresholdMinutes: 555,
+  workEndMinutes: 17 * 60,
   arrivalBuckets: [],
   previousDate: null,
   previous: null,
@@ -298,35 +297,14 @@ export default function ReportsPage() {
     }
   };
 
-  // نسبة التغيّر مقابل آخر يوم عمل سابق (محسوبة من بيانات الـ API — لا ثوابت)
-  const deltaPct = (current: number, previous: number | undefined | null): number | null => {
-    if (previous === null || previous === undefined || previous === 0) return null;
-    return ((current - previous) / previous) * 100;
-  };
-
-  const renderDelta = (current: number, previous: number | undefined | null) => {
-    const pct = deltaPct(current, previous);
-    if (pct === null) {
-      return <span className="text-sm text-slate-400">لا يوم عمل سابق للمقارنة</span>;
-    }
-    if (pct === 0) {
-      return (
-        <span className="text-sm text-slate-500 flex items-center gap-1">
-          <Minus className="w-4 h-4 text-slate-400" /> 0% من آخر يوم عمل
-        </span>
-      );
-    }
-    const Icon = pct > 0 ? ArrowUpRight : ArrowDownRight;
-    return (
-      <span
-        className={`text-sm flex items-center gap-1 ${pct > 0 ? 'text-green-500' : 'text-red-500'}`}
-      >
-        <Icon className="w-4 h-4" />
-        {pct > 0 ? '+' : ''}
-        {pct.toFixed(0)}% من آخر يوم عمل
-      </span>
-    );
-  };
+  // اليوم الحالي قبل نهاية الدوام: من لم يسجّل بعد لم يصبح "غائباً" بعد
+  const todayKeyLocal = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const nowMinutesLocal = new Date().getHours() * 60 + new Date().getMinutes();
+  const isTodayBeforeWorkEnd =
+    selectedDate === todayKeyLocal && nowMinutesLocal < summary.workEndMinutes;
 
   const summaryRow1 = [
     { label: 'دخول', value: summary.checkIns, previous: summary.previous?.checkIns, icon: Users, iconBg: 'bg-blue-600', valueClass: 'text-slate-900' },
@@ -338,7 +316,7 @@ export default function ReportsPage() {
   const summaryRow2 = [
     { label: 'خروج', value: summary.out, previous: summary.previous?.out, icon: LogOut, iconBg: 'bg-blue-600', valueClass: 'text-blue-600' },
     { label: 'خروج مبكر', value: summary.earlyLeave, previous: summary.previous?.earlyLeave, icon: Clock, iconBg: 'bg-orange-500', valueClass: 'text-orange-600' },
-    { label: 'غياب', value: summary.absent, previous: summary.previous?.absent, icon: XCircle, iconBg: 'bg-red-600', valueClass: 'text-red-600' },
+    { label: isTodayBeforeWorkEnd ? 'لم يسجّلوا بعد' : 'غياب', value: summary.absent, previous: summary.previous?.absent, icon: XCircle, iconBg: 'bg-red-600', valueClass: 'text-red-600' },
     { label: 'إجازة', value: summary.onLeave, previous: summary.previous?.onLeave, icon: FileText, iconBg: 'bg-slate-600', valueClass: 'text-slate-700' },
   ];
 
@@ -492,7 +470,7 @@ export default function ReportsPage() {
                       <Icon className="w-6 h-6 text-white" />
                     </motion.div>
                   </div>
-                  <div className="mt-4">{renderDelta(card.value, card.previous)}</div>
+                  <div className="mt-4"><span className="text-sm text-slate-500">{card.value} من {summary.activeEmployees} موظفاً</span></div>
                 </motion.div>
               );
             })}
@@ -518,7 +496,7 @@ export default function ReportsPage() {
                       <Icon className="w-6 h-6 text-white" />
                     </motion.div>
                   </div>
-                  <div className="mt-4">{renderDelta(card.value, card.previous)}</div>
+                  <div className="mt-4"><span className="text-sm text-slate-500">{card.value} من {summary.activeEmployees} موظفاً</span></div>
                 </motion.div>
               );
             })}

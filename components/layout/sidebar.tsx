@@ -91,6 +91,8 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  // اسم الشركة من نفس مصدر التقارير (/api/company-settings) — الافتراضي فقط قبل وصول الاسم الفعلي
+  const [companyName, setCompanyName] = useState('شركة الاتحاد');
   const [notifOpen, setNotifOpen] = useState(false);
   const prevUnreadCount = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -114,6 +116,21 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
       }
     };
     loadUser();
+
+    const loadCompanyName = async () => {
+      try {
+        const res = await apiFetch('/api/company-settings');
+        if (res.ok) {
+          const data = await res.json();
+          if (typeof data?.settings?.companyName === 'string' && data.settings.companyName.trim()) {
+            setCompanyName(data.settings.companyName);
+          }
+        }
+      } catch {
+        // يبقى الافتراضي عند تعذّر الجلب
+      }
+    };
+    loadCompanyName();
   }, []);
 
   useEffect(() => {
@@ -243,7 +260,7 @@ export default function Sidebar({ isOpen, onToggle }: SidebarProps) {
                 <img src="/logo.png" alt="شعار الشركة" className="w-full h-full object-cover" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-white">شركة الاتحاد</h2>
+                <h2 className="text-lg font-bold text-white">{companyName}</h2>
                 <p className="text-sm text-slate-400">Smart Attend AI</p>
               </div>
             </div>

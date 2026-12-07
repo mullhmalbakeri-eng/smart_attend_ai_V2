@@ -28,6 +28,7 @@ export interface DayAttendanceSummary {
   exceptionalDay: boolean;
   lateRatio: number;
   lateThresholdMinutes: number;
+  workEndMinutes: number;
   arrivalBuckets: Array<{ startMinutes: number; count: number; exemptCount: number; lateCount: number }>;
 }
 
@@ -140,6 +141,7 @@ async function computeDaySummary(
     lateRatio: checkIns > 0 ? lateTotal / checkIns : 0,
     lateThresholdMinutes:
       parseHHMMToMinutes(settings.workStartTime, 9 * 60) + settings.gracePeriodMinutes,
+    workEndMinutes: parseHHMMToMinutes(settings.workEndTime, 17 * 60),
     arrivalBuckets,
   };
 }
