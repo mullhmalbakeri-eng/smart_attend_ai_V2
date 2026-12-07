@@ -34,8 +34,16 @@ function isAdmin(session: { role?: string } | null): boolean {
   return session?.role?.toUpperCase() === 'ADMIN';
 }
 
+// صفحات عامة: لا تحويل منها/إليها بناءً على وجود الكوكي وحده.
+const PUBLIC_PAGE_PATHS = new Set(['/login']);
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  if (PUBLIC_PAGE_PATHS.has(pathname)) {
+    return NextResponse.next();
+  }
+
   const token = request.cookies.get('auth-token')?.value;
   const session = token ? await verifySession(token) : null;
 
@@ -97,5 +105,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/dashboard/:path*', '/api/:path*'],
+  matcher: ['/dashboard/:path*', '/api/:path*', '/login'],
 };

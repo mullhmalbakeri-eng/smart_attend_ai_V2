@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Mail, Lock, Eye, EyeOff, AlertCircle, Shield } from "lucide-react";
@@ -28,6 +28,25 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+
+  // لا ننتقل إلى /dashboard لمجرد وجود كوكي.
+  // ننتقل فقط بعد نجاح /api/auth/me (أي أن المستخدم موجود ونشط).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/auth/me', { cache: 'no-store' });
+        if (cancelled || !res.ok) return; // 401: /me مسح الكوكي القديم
+        router.replace('/dashboard');
+      } catch {
+        // نبقى في /login
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
