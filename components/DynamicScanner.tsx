@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { RefreshCw, Users, UserX, AlertCircle, Activity } from 'lucide-react';
 import { formatArabicDate, formatClockTime } from '@/lib/format';
+import { lateReasonLabel } from '@/lib/late-reason';
 
 interface AttendanceStats {
   presentToday: number;
@@ -16,6 +17,7 @@ interface AttendanceStats {
     department: string;
     time: string;
     type: string;
+    lateReason?: string | null;
   }>;
 }
 
@@ -357,6 +359,11 @@ export default function DynamicScanner({
               <div className="text-right">
                 <p className="text-blue-600 font-medium">{checkIn.time}</p>
                 <p className="text-slate-500 text-sm">{checkIn.type}</p>
+                {checkIn.type === 'IN' && (
+                  <p className="text-amber-700 text-xs font-medium">
+                    السبب: {checkIn.lateReason ? lateReasonLabel(checkIn.lateReason) : '—'}
+                  </p>
+                )}
               </div>
             </div>
           ))}

@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
           timestamp: { gte: from, lt: endExclusive },
           employee: { isActive: true },
         },
-        select: { employeeId: true, timestamp: true },
+        select: { employeeId: true, timestamp: true, lateReason: true },
         orderBy: { timestamp: 'asc' },
       }),
       prisma.dayFlag.findMany({
@@ -107,6 +107,14 @@ export async function GET(request: NextRequest) {
           row.timestamp.getSeconds() / 60,
       }))
     );
+
+    // سبب التأخير المختار من الموظف لأول دخول له في اليوم المُقيَّم (عرض للمدير فقط)
+    const targetLateReasonById = new Map<number, string | null>();
+    for (const row of attendanceRows) {
+      if (formatDateKey(row.timestamp) === date && !targetLateReasonById.has(row.employeeId)) {
+        targetLateReasonById.set(row.employeeId, row.lateReason ?? null);
+      }
+    }
 
     const excludedDays = new Set(approvedFlags.map((f) => f.date));
 
@@ -159,6 +167,7 @@ export async function GET(request: NextRequest) {
           medianTime: e.medianMinutes !== null ? formatMinutes(e.medianMinutes) : null,
           unusualCountRecent: r?.unusualCount ?? 0,
           repeat: r?.repeat ?? false,
+          lateReason: targetLateReasonById.get(e.employeeId) ?? null,
         };
       })
       .sort((a, b) => (b.adjustedMinutes ?? 0) - (a.adjustedMinutes ?? 0));

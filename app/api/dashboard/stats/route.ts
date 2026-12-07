@@ -1,5 +1,6 @@
-﻿import { NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { verifySession } from "@/lib/auth";
 import { getAttendanceSettings } from "@/lib/attendance-logic";
 import { computeDaySummary } from "@/lib/day-summary";
 import { formatClockTime } from "@/lib/format";
@@ -7,8 +8,13 @@ import { formatClockTime } from "@/lib/format";
 // إحصائيات اللوحة والمراقبة من الدالة اليومية المشتركة نفسها (lib/day-summary):
 // حاضرون = من لديهم أول دخول، غياب = النشطون − الحضور − الإجازة المعتمدة،
 // ومتأخر رسمي بأول دخول مع استثناء اليوم الاستثنائي المعتمد.
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    // سبب التأخير للمدير فقط — غيره لا يراه في هذه الاستجابة أبداً
+    const sessionToken = request.cookies.get('auth-token')?.value;
+    const session = sessionToken ? await verifySession(sessionToken) : null;
+    const isAdminSession = session?.role?.toUpperCase() === 'ADMIN';
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -47,6 +53,7 @@ export async function GET() {
         time: formatClockTime(r.timestamp),
         type: r.type,
         status: r.status,
+        lateReason: isAdminSession ? (r.lateReason ?? null) : null,
       })),
     });
   } catch (error) {

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { formatArabicDate, formatNumber } from "@/lib/format";
+import { lateReasonLabel } from "@/lib/late-reason";
 
 interface AttendanceRecord {
   id: number;
@@ -38,6 +39,7 @@ interface AttendanceRecord {
   };
   type: string;
   status: string;
+  lateReason?: string | null;
   statusBadge: {
     text: string;
     color: string;
@@ -542,6 +544,7 @@ export default function ReportsPage() {
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-700 uppercase tracking-wider">الوقت</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-700 uppercase tracking-wider">النوع</th>
                   <th className="px-6 py-4 text-right text-xs font-semibold text-slate-700 uppercase tracking-wider">الحالة</th>
+                  <th className="px-6 py-4 text-right text-xs font-semibold text-slate-700 uppercase tracking-wider">سبب التأخير</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -591,6 +594,11 @@ export default function ReportsPage() {
                           {getStatusIcon(record.status)}
                           {record.statusBadge.text}
                         </motion.span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className="text-sm text-slate-900">
+                          {record.lateReason ? lateReasonLabel(record.lateReason) : "—"}
+                        </span>
                       </td>
                     </motion.tr>
                   ))}

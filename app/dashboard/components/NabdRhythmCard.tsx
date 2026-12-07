@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Clock, HeartPulse } from "lucide-react";
 import { formatDurationMinutes } from "@/lib/format";
+import { lateReasonLabel } from "@/lib/late-reason";
 
 // بطاقة "إيقاع الموظف الشخصي" (نبض — الطبقة الثانية): تقارن وصول كل موظف اليوم
 // بنمطه الشخصي بعد تعديل أثر الفريق في ذلك اليوم. للمدير فقط — تختفي بصمت لغير
@@ -20,6 +21,7 @@ interface PersonalNote {
   z: number | null;
   unusualCountRecent: number;
   repeat: boolean;
+  lateReason?: string | null;
 }
 
 interface RepeatEntry {
@@ -176,6 +178,9 @@ export default function NabdRhythmCard() {
                         تكرّر هذا الأسبوع {note.unusualCountRecent} مرات، ربما يستحق سؤالاً ودياً.
                       </span>
                     )}
+                    <span className="block text-xs text-slate-500 mt-1">
+                      السبب المذكور: {note.lateReason ? lateReasonLabel(note.lateReason) : "—"}
+                    </span>
                   </li>
                 );
               })}

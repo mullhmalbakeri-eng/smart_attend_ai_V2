@@ -1,12 +1,18 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { verifySession } from "@/lib/auth";
 import { getAttendanceSettings } from "@/lib/attendance-logic";
 import { computeDaySummary } from "@/lib/day-summary";
 import { formatClockTime } from "@/lib/format";
 
 // نفس الدالة اليومية المشتركة (lib/day-summary) المستخدمة في اللوحة والتقارير والمراقبة.
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    // سبب التأخير للمدير فقط — غيره لا يراه في هذه الاستجابة أبداً
+    const sessionToken = request.cookies.get('auth-token')?.value;
+    const session = sessionToken ? await verifySession(sessionToken) : null;
+    const isAdminSession = session?.role?.toUpperCase() === 'ADMIN';
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -41,6 +47,7 @@ export async function GET() {
         department: record.employee.department?.name || "Unknown",
         time: formatClockTime(record.timestamp),
         type: record.type,
+        lateReason: isAdminSession ? (record.lateReason ?? null) : null,
       })),
     };
 
