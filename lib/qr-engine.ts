@@ -16,9 +16,10 @@ export interface QRTokenPayload {
   exp?: number;
 }
 
-// ما يُوقَّع على شاشة العرض العامة لا يحمل uid
+// ما يُوقَّع على شاشة العرض العامة لا يحمل uid، ويحمل sid = معرّف صف توكن الشاشة المُصدِر
 export interface QRSignedPayload extends QRTokenPayload {
   screen?: string;
+  sid?: number;
 }
 
 /**
@@ -104,10 +105,15 @@ export function verifyQRTokenWithReason(
  * Sign a short-lived token for the public live-monitor display screen
  * @returns JWT token string (30 seconds)
  */
-export function generateLiveMonitorToken(): string {
+export function generateLiveMonitorToken(screenTokenId?: number): string {
   const now = Math.floor(Date.now() / 1000);
   return jwt.sign(
-    { screen: 'live-monitor', iat: now, exp: now + 30 },
+    {
+      screen: 'live-monitor',
+      ...(screenTokenId !== undefined ? { sid: screenTokenId } : {}),
+      iat: now,
+      exp: now + 30,
+    },
     QR_SECRET,
     { algorithm: 'HS256' }
   );

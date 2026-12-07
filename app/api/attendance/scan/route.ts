@@ -39,13 +39,47 @@ export async function POST(request: NextRequest) {
     }
     const decoded = verified.payload;
 
-    // تحقق إذا كان token من الشاشة العامة (live-monitor)
+    // مصدر الرمز إلزامي: لا يُقبل إلا رمز شاشة موقّع بحقل مُصدِر (sid لصف توكن شاشة
+    // نشط في القاعدة) أو رمز موظف بجلسة مدير. رمز موظف بجلسة موظف مرفوض ولو كان لصاحبه.
+    const employee = await prisma.employee.findUnique({
+      where: { email: session.email },
+      select: { id: true, name: true, email: true, isActive: true, role: true }
+    });
+
+    if (!employee) {
+      return NextResponse.json({ error: "الموظف غير موجود" }, { status: 404 });
+    }
+
+    // الموظف المعطّل لا يُسمح له بالمسح مهما كانت الجلسة صالحة
+    if (!employee.isActive) {
+      return NextResponse.json({ error: "هذا الحساب معطّل، تواصل مع الإدارة" }, { status: 403 });
+    }
+
     let dbToken = null;
     if (decoded.screen === 'live-monitor') {
-      // Token من الشاشة العامة - لا يوجد تحقق في DB
-      // ننتقل مباشرة للبحث عن الموظف
+      const sid = typeof decoded.sid === 'number' ? decoded.sid : null;
+      const screenRow = sid
+        ? await prisma.screenToken.findUnique({
+            where: { id: sid },
+            select: { id: true, revokedAt: true, expiresAt: true },
+          })
+        : null;
+      if (!screenRow || screenRow.revokedAt || (screenRow.expiresAt && screenRow.expiresAt <= new Date())) {
+        console.warn('[qr-scan] rejected reason=screen_token_invalid');
+        return NextResponse.json(
+          { error: 'رمز الشاشة لم يعد صالحاً — افتح رابط الشاشة الجديد من الإعدادات', reason: 'screen_token_invalid' },
+          { status: 401 }
+        );
+      }
     } else {
-      // Token من موظف - تحقق في قاعدة البيانات
+      if (employee.role?.toUpperCase() !== 'ADMIN') {
+        console.warn('[qr-scan] rejected reason=not_screen_token');
+        return NextResponse.json(
+          { error: 'هذا الرمز ليس رمز شاشة العرض — امسح الرمز المعروض على الشاشة', reason: 'not_screen_token' },
+          { status: 401 }
+        );
+      }
+      // مسار المدير فقط: رمز موظف مخزّن غير مستخدم وغير منتهٍ كما كان
       dbToken = await prisma.qrToken.findFirst({
         where: {
           token: token,
@@ -64,21 +98,6 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-    }
-
-    // ابحث عن الموظف بالـ email
-    const employee = await prisma.employee.findUnique({
-      where: { email: session.email },
-      select: { id: true, name: true, email: true, isActive: true }
-    });
-
-    if (!employee) {
-      return NextResponse.json({ error: "الموظف غير موجود" }, { status: 404 });
-    }
-
-    // الموظف المعطّل لا يُسمح له بالمسح مهما كانت الجلسة صالحة
-    if (!employee.isActive) {
-      return NextResponse.json({ error: "هذا الحساب معطّل، تواصل مع الإدارة" }, { status: 403 });
     }
 
     // تحقق من عدم التكرار خلال 5 دقائق

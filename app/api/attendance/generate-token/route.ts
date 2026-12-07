@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       }
       lastScreenQrAtByTokenId.set(screenRow.id, nowMs);
       await touchScreenToken(screenRow.id, ip);
-      const token = generateLiveMonitorToken();
+      const token = generateLiveMonitorToken(screenRow.id);
       return NextResponse.json(
         { success: true, token },
         { headers: { 'Cache-Control': 'no-store' } }
