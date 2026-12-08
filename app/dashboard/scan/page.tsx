@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Camera, X, CheckCircle, AlertCircle, ArrowRight, User, Smartphone, Calendar } from "lucide-react";
 import Link from "next/link";
 import { apiFetch } from '@/lib/fetcher';
-import { formatArabicDateShort, formatClockTime, formatDurationMinutes } from '@/lib/format';
+import { formatArabicDateShort, formatDurationMinutes } from '@/lib/format';
 import { LATE_REASON_OPTIONS, type LateReason } from '@/lib/late-reason';
 import type { Html5QrcodeScanner as Html5QrcodeScannerType } from "html5-qrcode";
 
@@ -14,9 +14,15 @@ interface MyCorrection {
   date: string;
   type: string;
   requestedTime: string;
+  inTime?: string | null;
+  outTime?: string | null;
   reason: string;
   status: string;
   note: string | null;
+}
+
+function fmtHM(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 function localDateKey(d: Date): string {
@@ -46,8 +52,8 @@ export default function EmployeeScanPage() {
   const [pendingEarlyConfirm, setPendingEarlyConfirm] = useState(false);
   // طلب تصحيح الحضور (خلال 3 أيام — يتحقق الخادم من كل القيود)
   const [corrDate, setCorrDate] = useState(() => localDateKey(new Date()));
-  const [corrType, setCorrType] = useState<'IN' | 'OUT'>('IN');
-  const [corrTime, setCorrTime] = useState('09:00');
+  const [corrInTime, setCorrInTime] = useState('');
+  const [corrOutTime, setCorrOutTime] = useState('');
   const [corrReason, setCorrReason] = useState('');
   const [corrMessage, setCorrMessage] = useState('');
   const [corrError, setCorrError] = useState('');
@@ -215,7 +221,7 @@ export default function EmployeeScanPage() {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const loadMine = async () => {
       try {
         const res = await apiFetch('/api/attendance/corrections', { cache: 'no-store' });
         if (!res.ok || cancelled) return;
@@ -224,9 +230,15 @@ export default function EmployeeScanPage() {
       } catch {
         // القائمة اختيارية — النموذج يعمل بدونها
       }
-    })();
+    };
+    loadMine();
+    const interval = setInterval(loadMine, 15000);
+    const onFocus = () => loadMine();
+    window.addEventListener('focus', onFocus);
     return () => {
       cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
     };
   }, []);
 
@@ -238,7 +250,12 @@ export default function EmployeeScanPage() {
       const res = await apiFetch('/api/attendance/corrections', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: corrDate, type: corrType, time: corrTime, reason: corrReason }),
+        body: JSON.stringify({
+          date: corrDate,
+          inTime: corrInTime || undefined,
+          outTime: corrOutTime || undefined,
+          reason: corrReason,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -619,24 +636,26 @@ export default function EmployeeScanPage() {
                 className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
                 aria-label="التاريخ"
               />
-              <select
-                value={corrType}
-                onChange={(e) => setCorrType(e.target.value as 'IN' | 'OUT')}
-                className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                aria-label="النوع"
-              >
-                <option value="IN">دخول</option>
-                <option value="OUT">خروج</option>
-              </select>
               <input
                 type="time"
-                required
-                value={corrTime}
-                onChange={(e) => setCorrTime(e.target.value)}
+                value={corrInTime}
+                onChange={(e) => setCorrInTime(e.target.value)}
                 className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
-                aria-label="الوقت"
+                aria-label="وقت الدخول المطلوب"
+                title="وقت الدخول المطلوب (اختياري)"
+              />
+              <input
+                type="time"
+                value={corrOutTime}
+                onChange={(e) => setCorrOutTime(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                aria-label="وقت الخروج المطلوب"
+                title="وقت الخروج المطلوب (اختياري)"
               />
             </div>
+            <p className="text-[11px] text-slate-500">
+              املأ وقت الدخول و/أو وقت الخروج — طلب واحد لليوم كله.
+            </p>
             <input
               type="text"
               required
@@ -659,8 +678,10 @@ export default function EmployeeScanPage() {
               {myCorrections.map((c) => (
                 <li key={c.id} className="bg-slate-50 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
                   <span>
-                    {c.type === 'IN' ? 'دخول' : 'خروج'} — {formatArabicDateShort(new Date(c.requestedTime))}{' '}
-                    {formatClockTime(new Date(c.requestedTime))}
+                    {formatArabicDateShort(new Date(c.requestedTime))}
+                    {c.inTime ? ` دخول ${fmtHM(new Date(c.inTime))}` : ''}
+                    {c.outTime ? ` خروج ${fmtHM(new Date(c.outTime))}` : ''}
+                    {!c.inTime && !c.outTime ? ` ${c.type === 'OUT' ? 'خروج' : 'دخول'} ${fmtHM(new Date(c.requestedTime))}` : ''}
                     <span className="text-slate-500"> — {c.reason}</span>
                     {c.note ? <span className="text-slate-500"> — {c.note}</span> : null}
                   </span>

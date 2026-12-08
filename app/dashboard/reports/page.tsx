@@ -17,7 +17,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
-import { formatArabicDate, formatArabicDateShort, formatClockTime, formatNumber } from "@/lib/format";
+import { formatArabicDate, formatArabicDateShort, formatNumber } from "@/lib/format";
 import { lateReasonLabel } from "@/lib/late-reason";
 
 interface AttendanceRecord {
@@ -94,6 +94,19 @@ function formatMinutesHHMM(minutes: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+function fmtHM(d: Date): string {
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function fmtMinutesHM(minutes: number): string {
+  return formatMinutesHHMM(minutes);
+}
+
+function diffLabel(requestedIso: string, originalIso: string): string {
+  const diff = Math.round((new Date(requestedIso).getTime() - new Date(originalIso).getTime()) / 60000);
+  return `${diff > 0 ? "+" : ""}${diff} دقيقة`;
+}
+
 const EMPTY_SUMMARY: AttendanceSummary = {
   date: "",
   checkIns: 0,
@@ -124,6 +137,7 @@ export default function ReportsPage() {
   // طلبات تصحيح الحضور (للمدير)
   const [corrections, setCorrections] = useState<Array<{
     id: number;
+    employeeId: number;
     date: string;
     type: string;
     requestedTime: string;
@@ -131,11 +145,19 @@ export default function ReportsPage() {
     status: string;
     note: string | null;
     existingTime?: string | null;
+    inTime?: string | null;
+    outTime?: string | null;
+    originalInTime?: string | null;
+    originalOutTime?: string | null;
+    medianMinutes?: number | null;
+    requestsLast30?: number;
+    teamLateRatio?: number | null;
     employee: { id: number; name: string; email: string };
     reviewer: { id: number; name: string } | null;
   }>>([]);
   const [reviewNotes, setReviewNotes] = useState<Record<number, string>>({});
   const [corrMessage, setCorrMessage] = useState('');
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [summary, setSummary] = useState<AttendanceSummary>(EMPTY_SUMMARY);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -146,6 +168,19 @@ export default function ReportsPage() {
     loadLatestDateWithAttendance();
     loadCompanyName();
     fetchCorrections();
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.user?.id) setCurrentUserId(data.user.id);
+      })
+      .catch(() => {});
+    const interval = setInterval(() => fetchCorrections(), 15000);
+    const onFocus = () => fetchCorrections();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   async function fetchCorrections() {
@@ -709,22 +744,43 @@ export default function ReportsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-slate-800">{c.employee.name}</span>
                     <span>
-                      {c.type === 'IN' ? 'دخول' : 'خروج'} — {formatArabicDateShort(new Date(c.requestedTime))}{' '}
-                      الساعة {formatClockTime(new Date(c.requestedTime))}
+                      {formatArabicDateShort(new Date(c.requestedTime))}
+                      {c.inTime ? ` — دخول ${fmtHM(new Date(c.inTime))}` : ''}
+                      {c.outTime ? ` — خروج ${fmtHM(new Date(c.outTime))}` : ''}
+                      {!c.inTime && !c.outTime
+                        ? ` — ${c.type === 'OUT' ? 'خروج' : 'دخول'} ${fmtHM(new Date(c.requestedTime))}`
+                        : ''}
                     </span>
                     <span className="font-semibold">
                       {c.status === 'PENDING' ? 'معلّق' : c.status === 'APPROVED' ? 'معتمد' : 'مرفوض'}
                     </span>
                   </div>
                   <p className="mt-1 text-slate-500">سبب الطلب: {c.reason}</p>
-                  {c.existingTime && (
+                  <p className="mt-1 text-slate-500">
+                    الأصلي: دخول {c.originalInTime ? fmtHM(new Date(c.originalInTime)) : '—'} · خروج{' '}
+                    {c.originalOutTime ? fmtHM(new Date(c.originalOutTime)) : '—'}
+                  </p>
+                  {(c.inTime || c.outTime) && (
                     <p className="mt-1 text-slate-500">
-                      الوقت المسجل حالياً: {formatClockTime(new Date(c.existingTime))}
+                      الفرق:{' '}
+                      {c.inTime && c.originalInTime
+                        ? `دخول ${diffLabel(c.inTime, c.originalInTime)} `
+                        : ''}
+                      {c.outTime && c.originalOutTime ? `خروج ${diffLabel(c.outTime, c.originalOutTime)}` : ''}
                     </p>
                   )}
+                  <p className="mt-1 text-slate-500">
+                    وسيط وصوله المعتاد:{' '}
+                    {typeof c.medianMinutes === 'number' ? fmtMinutesHM(c.medianMinutes) : 'لا يكفي التاريخ بعد'} ·
+                    طلباته آخر 30 يوماً: {c.requestsLast30 ?? 0} · تأخر الفريق ذلك اليوم:{' '}
+                    {typeof c.teamLateRatio === 'number' ? `${Math.round(c.teamLateRatio * 100)}%` : '—'}
+                  </p>
                   {c.note && <p className="mt-1 text-slate-500">ملاحظة المراجعة: {c.note}</p>}
                   {c.reviewer && <p className="mt-1 text-slate-500">راجعه: {c.reviewer.name}</p>}
-                  {c.status === 'PENDING' && (
+                  {c.status === 'PENDING' && c.employeeId === currentUserId && (
+                    <p className="mt-3 text-sm font-semibold text-slate-600">ينتظر مديراً آخر</p>
+                  )}
+                  {c.status === 'PENDING' && c.employeeId !== currentUserId && (
                     <div className="flex flex-wrap items-center gap-2 mt-3">
                       <input
                         type="text"
