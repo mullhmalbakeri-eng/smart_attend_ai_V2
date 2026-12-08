@@ -12,6 +12,7 @@ import { formatArabicDateShort } from '@/lib/format';
 import {
   evaluateCorrectionEligibility,
   isCorrectionReasonCategory,
+  resolveCorrectionListScope,
 } from '@/lib/correction-eligibility';
 import {
   buildCorrectionEligibilityInput,
@@ -42,8 +43,9 @@ function normalizeTimes(c: {
   };
 }
 
-// GET /api/attendance/corrections?status=PENDING|APPROVED|REJECTED
-// المدير يرى الكل، والموظف يرى طلباته هو فقط. للمدير تُضاف بيانات بطاقة القرار:
+// GET /api/attendance/corrections?status=...&scope=review
+// الافتراضي شخصي لكل دور (طلبات المستخدم نفسه فقط — بما فيه المدير)؛
+// والشامل للمدير فقط عند scope=review صراحة (قائمة المراجعة في التقارير). للمدير تُضاف بيانات بطاقة القرار:
 // فرق المطلوب عن الأصلي، وسيط وصول الموظف المعتاد، عدد طلباته آخر 30 يوماً،
 // ونسبة تأخر الفريق ذلك اليوم — كلها محسوبة بدوال lib/nabd كما هي.
 export async function GET(request: NextRequest) {
@@ -53,6 +55,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
     }
     const isAdmin = session.role?.toUpperCase() === 'ADMIN';
+    const effectiveScope = resolveCorrectionListScope(
+      isAdmin,
+      request.nextUrl.searchParams.get('scope')
+    );
     const statusParam = request.nextUrl.searchParams.get('status')?.toUpperCase();
     const status =
       statusParam && (VALID_STATUSES as readonly string[]).includes(statusParam)
@@ -61,7 +67,7 @@ export async function GET(request: NextRequest) {
 
     const corrections = await prisma.attendanceCorrectionRequest.findMany({
       where: {
-        ...(isAdmin ? {} : { employeeId: session.id }),
+        ...(effectiveScope === 'REVIEW' ? {} : { employeeId: session.id }),
         ...(status ? { status } : {}),
       },
       include: {
@@ -112,7 +118,7 @@ export async function GET(request: NextRequest) {
       })
     );
 
-    if (isAdmin && withTimes.length > 0) {
+    if (effectiveScope === 'REVIEW' && withTimes.length > 0) {
       const settings = await getAttendanceSettings();
       const employeeIds = [...new Set(withTimes.map((c) => c.employeeId))];
       const since30 = new Date(Date.now() - 30 * 86400000);

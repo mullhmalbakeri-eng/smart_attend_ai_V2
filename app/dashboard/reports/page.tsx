@@ -185,7 +185,7 @@ export default function ReportsPage() {
 
   async function fetchCorrections() {
     try {
-      const response = await fetch('/api/attendance/corrections', { cache: 'no-store' });
+      const response = await fetch('/api/attendance/corrections?scope=review', { cache: 'no-store' });
       if (!response.ok) return;
       const data = await response.json();
       if (Array.isArray(data.corrections)) setCorrections(data.corrections);

@@ -10,6 +10,19 @@ export const CORRECTION_REASON_CATEGORIES = [
 
 export type CorrectionReasonCategory = (typeof CORRECTION_REASON_CATEGORIES)[number]['value'];
 
+export type CorrectionListScope = 'PERSONAL' | 'REVIEW';
+
+/**
+ * نطاق قائمة طلبات التصحيح: الشخصي (طلبات المستخدم نفسه) افتراضياً لكل دور —
+ * بما فيه المدير في صفحته الشخصية. قائمة المراجعة الشاملة للمدير فقط وبطلب صريح.
+ */
+export function resolveCorrectionListScope(
+  isAdmin: boolean,
+  scopeParam: string | null | undefined
+): CorrectionListScope {
+  return isAdmin && scopeParam === 'review' ? 'REVIEW' : 'PERSONAL';
+}
+
 export function isCorrectionReasonCategory(value: unknown): value is CorrectionReasonCategory {
   return (
     typeof value === 'string' &&
