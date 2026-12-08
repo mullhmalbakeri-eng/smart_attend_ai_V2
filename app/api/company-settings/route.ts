@@ -106,6 +106,34 @@ export async function POST(request: NextRequest) {
       screenAllowedIps = trimmedIps ? trimmedIps : null;
     }
 
+    // نوافذ التسجيل (اختيارية عند الحفظ): أعداد صحيحة غير سالبة والانصراف المبكر منطقي
+    const scanWindowFields: {
+      checkInOpensMinutesBefore?: number;
+      checkOutClosesMinutesAfter?: number;
+      allowEarlyLeave?: boolean;
+    } = {};
+    for (const field of ['checkInOpensMinutesBefore', 'checkOutClosesMinutesAfter'] as const) {
+      if (data[field] !== undefined) {
+        const value = Number(data[field]);
+        if (!Number.isInteger(value) || value < 0 || value > 1440) {
+          return NextResponse.json(
+            { error: 'قيم نوافذ التسجيل غير صحيحة: يجب أن تكون أعداداً صحيحة غير سالبة (دقائق)' },
+            { status: 400 }
+          );
+        }
+        scanWindowFields[field] = value;
+      }
+    }
+    if (data.allowEarlyLeave !== undefined) {
+      if (typeof data.allowEarlyLeave !== 'boolean') {
+        return NextResponse.json(
+          { error: 'قيمة السماح بالانصراف المبكر غير صحيحة' },
+          { status: 400 }
+        );
+      }
+      scanWindowFields.allowEarlyLeave = data.allowEarlyLeave;
+    }
+
     // Check if user has admin permissions (you might want to add proper auth here)
     // For now, we'll proceed without auth check as requested
 
@@ -125,6 +153,7 @@ export async function POST(request: NextRequest) {
           workStartTime: data.workStartTime,
           workEndTime: data.workEndTime,
           gracePeriodMinutes: data.gracePeriodMinutes,
+          ...scanWindowFields,
           ...(data.screenAllowedIps !== undefined ? { screenAllowedIps } : {}),
         }
       });
@@ -137,6 +166,7 @@ export async function POST(request: NextRequest) {
           workStartTime: data.workStartTime,
           workEndTime: data.workEndTime,
           gracePeriodMinutes: data.gracePeriodMinutes,
+          ...scanWindowFields,
           ...(data.screenAllowedIps !== undefined ? { screenAllowedIps } : {}),
         }
       });

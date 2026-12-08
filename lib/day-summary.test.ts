@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { computeAttendanceRatePercent, decideScanType, isLateExempt } from './day-summary';
+import { computeAttendanceRatePercent, decideScanWindow, isLateExempt } from './day-summary';
 import type { AttendanceSettings } from './attendance-logic';
 
 // اختبارات قرار نوع المسح النقي — بلا قاعدة بيانات.
@@ -20,37 +20,86 @@ function test(name: string, fn: () => void) {
   }
 }
 
-const SETTINGS: AttendanceSettings = { workStartTime: '09:00', workEndTime: '17:00', gracePeriodMinutes: 15 };
+const SETTINGS: AttendanceSettings = {
+  workStartTime: '09:00',
+  workEndTime: '17:00',
+  gracePeriodMinutes: 15,
+  checkInOpensMinutesBefore: 60,
+  checkOutClosesMinutesAfter: 240,
+  allowEarlyLeave: true,
+};
 const at = (h: number, m = 0, s = 0) => new Date(2026, 11, 7, h, m, s);
 
 console.log('\nاختبارات قرار نوع المسح (lib/day-summary)');
 
-test('قبل نهاية الدوام وبلا سجل: دخول', () => {
-  assert.equal(decideScanType(at(8, 0), SETTINGS, false, false), 'IN');
-  assert.equal(decideScanType(at(9, 30), SETTINGS, false, false), 'IN');
-  assert.equal(decideScanType(at(16, 59), SETTINGS, false, false), 'IN');
+const decide = (
+  now: Date,
+  over: Partial<Parameters<typeof decideScanWindow>[0]> = {}
+) => decideScanWindow({ now, settings: SETTINGS, firstInToday: null, hasOutToday: false, ...over });
+
+test('نافذة الدخول: عند الفتح تماماً مسموح وقبله مرفوض (09:00 − 60 = 08:00)', () => {
+  assert.equal(decide(at(7, 59, 59)).kind, 'REJECTED');
+  const early = decide(at(7, 59, 59));
+  assert.ok(early.kind === 'REJECTED' && early.reason === 'TOO_EARLY_CHECKIN');
+  assert.ok(early.kind === 'REJECTED' && early.message.includes('08:00'));
+  assert.equal(decide(at(8, 0, 0)).kind, 'IN');
+  assert.equal(decide(at(9, 30)).kind, 'IN');
 });
 
-test('عند نهاية الدوام وبعدها وبلا سجل: خروج (بلا تسجيل دخول)', () => {
-  assert.equal(decideScanType(at(17, 0), SETTINGS, false, false), 'OUT');
-  assert.equal(decideScanType(at(18, 30), SETTINGS, false, false), 'OUT');
-  assert.equal(decideScanType(at(23, 59), SETTINGS, false, false), 'OUT');
+test('نافذة الدخول: عند نهاية الدوام تماماً مرفوض (لا خروج بلا دخول بعدها)', () => {
+  assert.equal(decide(at(16, 59, 59)).kind, 'IN');
+  const closed = decide(at(17, 0, 0));
+  assert.ok(closed.kind === 'REJECTED' && closed.reason === 'CHECKIN_CLOSED');
+  assert.ok(closed.kind === 'REJECTED' && closed.message.includes('17:00'));
+  assert.equal(decide(at(23, 59)).kind, 'REJECTED');
 });
 
-test('له دخول اليوم: المسح التالي خروج مهما كان الوقت', () => {
-  assert.equal(decideScanType(at(10, 0), SETTINGS, true, false), 'OUT');
-  assert.equal(decideScanType(at(17, 30), SETTINGS, true, false), 'OUT');
+test('نوافذ مخصصة تحترم قيمها (14:00−22:00 بنافذتين افتراضيتين)', () => {
+  const evening: AttendanceSettings = { ...SETTINGS, workStartTime: '14:00', workEndTime: '22:00' };
+  assert.equal(decide(at(12, 59, 59), { settings: evening }).kind, 'REJECTED');
+  assert.equal(decide(at(13, 0, 0), { settings: evening }).kind, 'IN');
+  assert.equal(decide(at(21, 59, 59), { settings: evening }).kind, 'IN');
+  assert.equal(decide(at(22, 0, 0), { settings: evening }).kind, 'REJECTED');
 });
 
-test('له خروج اليوم أصلاً: مكتمل', () => {
-  assert.equal(decideScanType(at(18, 0), SETTINGS, true, true), 'COMPLETED');
-  assert.equal(decideScanType(at(18, 0), SETTINGS, false, true), 'COMPLETED');
+test('الخروج: لا خروج قبل 30 دقيقة من الدخول، وعندها تماماً مسموح', () => {
+  const firstIn = at(9, 0, 0);
+  const soon = decide(at(9, 29, 59), { firstInToday: firstIn, confirmEarlyLeave: true });
+  assert.ok(soon.kind === 'REJECTED' && soon.reason === 'TOO_SOON_AFTER_CHECKIN');
+  assert.ok(soon.kind === 'REJECTED' && soon.message.includes('09:30'));
+  assert.equal(decide(at(9, 30, 0), { firstInToday: firstIn, confirmEarlyLeave: true }).kind, 'OUT');
 });
 
-test('نهاية دوام مخصصة من الإعدادات تحترم قيمتها', () => {
-  const evening: AttendanceSettings = { workStartTime: '14:00', workEndTime: '22:00', gracePeriodMinutes: 10 };
-  assert.equal(decideScanType(at(21, 59), evening, false, false), 'IN');
-  assert.equal(decideScanType(at(22, 0), evening, false, false), 'OUT');
+test('الخروج المبكر: بلا تأكيد مرفوض بطلب تأكيد، ومعه مسموح، وبلا سماح مرفوض دائماً', () => {
+  const firstIn = at(9, 0, 0);
+  const needConfirm = decide(at(16, 59, 59), { firstInToday: firstIn });
+  assert.ok(
+    needConfirm.kind === 'REJECTED' &&
+      needConfirm.reason === 'EARLY_LEAVE_CONFIRMATION_REQUIRED' &&
+      needConfirm.requiresConfirmation === true
+  );
+  assert.ok(needConfirm.kind === 'REJECTED' && needConfirm.message.includes('17:00'));
+  assert.equal(decide(at(16, 59, 59), { firstInToday: firstIn, confirmEarlyLeave: true }).kind, 'OUT');
+
+  const denied = { ...SETTINGS, allowEarlyLeave: false };
+  const notAllowed = decide(at(16, 0), { settings: denied, firstInToday: firstIn, confirmEarlyLeave: true });
+  assert.ok(notAllowed.kind === 'REJECTED' && notAllowed.reason === 'EARLY_LEAVE_NOT_ALLOWED');
+});
+
+test('الخروج: عند نهاية الدوام تماماً مسموح بلا تأكيد، وعند إغلاق النافذة تماماً مسموح وبعده مرفوض', () => {
+  const firstIn = at(9, 0, 0);
+  assert.equal(decide(at(17, 0, 0), { firstInToday: firstIn }).kind, 'OUT');
+  assert.equal(decide(at(21, 0, 0), { firstInToday: firstIn }).kind, 'OUT'); // 17:00 + 240
+  const closed = decide(at(21, 0, 1), { firstInToday: firstIn });
+  assert.ok(closed.kind === 'REJECTED' && closed.reason === 'CHECKOUT_WINDOW_CLOSED');
+  assert.ok(closed.kind === 'REJECTED' && closed.message.includes('21:00'));
+});
+
+test('له خروج اليوم أصلاً: مرفوض مكتمل', () => {
+  const done = decide(at(18, 0), { firstInToday: at(9, 0), hasOutToday: true });
+  assert.ok(done.kind === 'REJECTED' && done.reason === 'ALREADY_COMPLETED');
+  const legacyOutOnly = decide(at(18, 0), { firstInToday: null, hasOutToday: true });
+  assert.ok(legacyOutOnly.kind === 'REJECTED' && legacyOutOnly.reason === 'ALREADY_COMPLETED');
 });
 
 test('isLateExempt: السقف شامل — عند السقف معفى وبعده متأخر', () => {

@@ -21,6 +21,8 @@ export interface DayAttendanceSummary {
   outWithoutIn: number;
   /** معدل الحضور %: (من سجّلوا حضوراً اليوم) ÷ (النشطين − المجازين) — انظر computeAttendanceRatePercent */
   attendanceRatePercent: number;
+  /** دخول بلا خروج بعد إغلاق نافذة الانصراف: "لم يسجّل انصرافه" (بلا وقت خروج مختلق) */
+  missingCheckout: number;
   absent: number;
   onLeave: number;
   activeEmployees: number;
@@ -84,26 +86,118 @@ export function computeAttendanceRatePercent(input: {
   return Math.round(((input.checkIns + input.outWithoutIn) / denominator) * 100);
 }
 
-export type ScanDecision = 'IN' | 'OUT' | 'COMPLETED';
+export type ScanRejectReason =
+  | 'TOO_EARLY_CHECKIN'
+  | 'CHECKIN_CLOSED'
+  | 'ALREADY_COMPLETED'
+  | 'TOO_SOON_AFTER_CHECKIN'
+  | 'CHECKOUT_WINDOW_CLOSED'
+  | 'EARLY_LEAVE_NOT_ALLOWED'
+  | 'EARLY_LEAVE_CONFIRMATION_REQUIRED';
+
+export type ScanWindowDecision =
+  | { kind: 'IN' }
+  | { kind: 'OUT' }
+  | {
+      kind: 'REJECTED';
+      reason: ScanRejectReason;
+      message: string;
+      requiresConfirmation?: boolean;
+    };
+
+function formatMinutesHHMM(minutes: number): string {
+  const total = Math.round(minutes);
+  const wrapped = ((total % (24 * 60)) + 24 * 60) % (24 * 60);
+  return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`;
+}
+
+/** الحد الأدنى بين الدخول والخروج (دقائق) */
+export const MIN_MINUTES_BETWEEN_IN_OUT = 30;
 
 /**
- * قرار نوع المسح من حالة اليوم حتى لحظته (منطق نقي — يُختبر بلا قاعدة):
- * - له OUT اليوم أصلاً: COMPLETED (أكمل يومه)
- * - له IN اليوم: OUT (المسح التالي خروج)
- * - لا شيء اليوم: IN قبل نهاية الدوام، وOUT عند نهاية الدوام أو بعدها
- *   (أول مسح متأخر لنهاية الدوام يُسجَّل خروجاً بلا تسجيل دخول)
+ * قرار نافذة المسح الوحيد (نقي — يُختبر بلا قاعدة؛ يستخدمه /scan فقط):
+ * من ساعة الخادم وسجلات اليوم: IN أو OUT أو رفض بسبب محدد مع رسالة بالوقت المسموح.
+ * الحدود شاملة كما يلي: الدخول عند فتح النافذة مسموح وعند نهاية الدوام مرفوض؛
+ * الخروج عند إغلاق النافذة مسموح وبعده مرفوض؛ الخروج بعد 30 دقيقة من الدخول مسموح.
+ * لا خروج بلا دخول إطلاقاً (أُلغيت القاعدة القديمة).
  */
-export function decideScanType(
-  now: Date,
-  settings: AttendanceSettings,
-  hasInToday: boolean,
-  hasOutToday: boolean
-): ScanDecision {
-  if (hasOutToday) return 'COMPLETED';
-  if (hasInToday) return 'OUT';
+export function decideScanWindow(input: {
+  now: Date;
+  settings: AttendanceSettings;
+  firstInToday: Date | null;
+  hasOutToday: boolean;
+  confirmEarlyLeave?: boolean;
+}): ScanWindowDecision {
+  const { now, settings } = input;
+  const workStartMinutes = parseHHMMToMinutes(settings.workStartTime, 9 * 60);
   const workEndMinutes = parseHHMMToMinutes(settings.workEndTime, 17 * 60);
+  const opensMinutes = workStartMinutes - (settings.checkInOpensMinutesBefore ?? 60);
+  const closesMinutes = workEndMinutes + (settings.checkOutClosesMinutesAfter ?? 240);
   const nowMinutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-  return nowMinutes >= workEndMinutes ? 'OUT' : 'IN';
+
+  if (input.hasOutToday) {
+    return {
+      kind: 'REJECTED',
+      reason: 'ALREADY_COMPLETED',
+      message: 'لقد أكملت يومك بنجاح — سجلت دخولاً وخروجاً اليوم',
+    };
+  }
+
+  if (!input.firstInToday) {
+    if (nowMinutes < opensMinutes) {
+      return {
+        kind: 'REJECTED',
+        reason: 'TOO_EARLY_CHECKIN',
+        message: `تسجيل الحضور يفتح الساعة ${formatMinutesHHMM(opensMinutes)} — لم يحن الوقت بعد`,
+      };
+    }
+    if (nowMinutes >= workEndMinutes) {
+      return {
+        kind: 'REJECTED',
+        reason: 'CHECKIN_CLOSED',
+        message: `انتهت فترة تسجيل الدخول عند الساعة ${formatMinutesHHMM(workEndMinutes)}، ولا يمكن تسجيل خروج بلا دخول`,
+      };
+    }
+    return { kind: 'IN' };
+  }
+
+  const firstInMinutes =
+    input.firstInToday.getHours() * 60 +
+    input.firstInToday.getMinutes() +
+    input.firstInToday.getSeconds() / 60;
+  const earliestOutMinutes = firstInMinutes + MIN_MINUTES_BETWEEN_IN_OUT;
+  if (nowMinutes < earliestOutMinutes) {
+    return {
+      kind: 'REJECTED',
+      reason: 'TOO_SOON_AFTER_CHECKIN',
+      message: `لا يمكن تسجيل الانصراف قبل الساعة ${formatMinutesHHMM(Math.ceil(earliestOutMinutes))} (بعد 30 دقيقة على الأقل من دخولك)`,
+    };
+  }
+  if (nowMinutes > closesMinutes) {
+    return {
+      kind: 'REJECTED',
+      reason: 'CHECKOUT_WINDOW_CLOSED',
+      message: `أُغلق تسجيل الانصراف عند الساعة ${formatMinutesHHMM(closesMinutes)}`,
+    };
+  }
+  if (nowMinutes < workEndMinutes) {
+    if (settings.allowEarlyLeave === false) {
+      return {
+        kind: 'REJECTED',
+        reason: 'EARLY_LEAVE_NOT_ALLOWED',
+        message: `الانصراف المبكر غير مسموح — يمكنك تسجيل الانصراف من الساعة ${formatMinutesHHMM(workEndMinutes)}`,
+      };
+    }
+    if (!input.confirmEarlyLeave) {
+      return {
+        kind: 'REJECTED',
+        reason: 'EARLY_LEAVE_CONFIRMATION_REQUIRED',
+        message: `هذا انصراف مبكر قبل نهاية الدوام (${formatMinutesHHMM(workEndMinutes)}) — أكّد إن كنت تريد تسجيله`,
+        requiresConfirmation: true,
+      };
+    }
+  }
+  return { kind: 'OUT' };
 }
 
 export async function computeDaySummary(
@@ -203,6 +297,19 @@ export async function computeDaySummary(
     [...lastOut.keys()].filter((id) => !firstIn.has(id) && !onLeaveIds.has(id))
   );
 
+  // دخول بلا خروج بعد إغلاق نافذة الانصراف: "لم يسجّل انصرافه" — لا وقت خروج مختلقاً
+  const checkoutCloseAt =
+    start.getTime() +
+    (parseHHMMToMinutes(settings.workEndTime, 17 * 60) +
+      (settings.checkOutClosesMinutesAfter ?? 240)) *
+      60000;
+  const windowClosed = Date.now() > checkoutCloseAt;
+  const missingCheckoutIds = new Set(
+    windowClosed
+      ? [...firstIn.keys()].filter((id) => !lastOut.has(id) && !onLeaveIds.has(id))
+      : []
+  );
+
   const arrivalBuckets: DayAttendanceSummary['arrivalBuckets'] = [];
   if (includeBuckets && bucketMap.size > 0) {
     const starts = [...bucketMap.keys()].sort((a, b) => a - b);
@@ -232,6 +339,7 @@ export async function computeDaySummary(
       activeEmployees: activeIds.size,
       onLeave: onLeaveIds.size,
     }),
+    missingCheckout: missingCheckoutIds.size,
     absent: Math.max(0, activeIds.size - checkIns - onLeaveIds.size - outWithoutInIds.size),
     onLeave: onLeaveIds.size,
     activeEmployees: activeIds.size,

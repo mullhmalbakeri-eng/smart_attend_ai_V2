@@ -7,6 +7,12 @@ export interface AttendanceSettings {
   workStartTime: string;
   workEndTime: string;
   gracePeriodMinutes: number;
+  /** الدخول يفتح قبل بداية الدوام بهذا القدر (دقائق) — افتراضي 60 */
+  checkInOpensMinutesBefore?: number;
+  /** الخروج يُغلق بعد نهاية الدوام بهذا القدر (دقائق) — افتراضي 240 */
+  checkOutClosesMinutesAfter?: number;
+  /** السماح بالانصراف المبكر مع تأكيد صريح من الموظف — افتراضي true */
+  allowEarlyLeave?: boolean;
 }
 
 export type AttendanceStatus = 'ON_TIME' | 'LATE' | 'EARLY_LEAVE';
@@ -16,6 +22,9 @@ const DEFAULT_SETTINGS: AttendanceSettings = {
   workStartTime: '09:00',
   workEndTime: '17:00',
   gracePeriodMinutes: 5,
+  checkInOpensMinutesBefore: 60,
+  checkOutClosesMinutesAfter: 240,
+  allowEarlyLeave: true,
 };
 
 function parseTime(value: string | null | undefined, fallback: [number, number]): [number, number] {
@@ -34,6 +43,11 @@ export async function getAttendanceSettings(): Promise<AttendanceSettings> {
     workStartTime: settings.workStartTime || DEFAULT_SETTINGS.workStartTime,
     workEndTime: settings.workEndTime || DEFAULT_SETTINGS.workEndTime,
     gracePeriodMinutes: settings.gracePeriodMinutes ?? DEFAULT_SETTINGS.gracePeriodMinutes,
+    checkInOpensMinutesBefore:
+      settings.checkInOpensMinutesBefore ?? DEFAULT_SETTINGS.checkInOpensMinutesBefore,
+    checkOutClosesMinutesAfter:
+      settings.checkOutClosesMinutesAfter ?? DEFAULT_SETTINGS.checkOutClosesMinutesAfter,
+    allowEarlyLeave: settings.allowEarlyLeave ?? DEFAULT_SETTINGS.allowEarlyLeave,
   };
 }
 

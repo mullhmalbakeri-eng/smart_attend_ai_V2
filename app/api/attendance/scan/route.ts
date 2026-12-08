@@ -6,7 +6,7 @@ import { verifySession } from "@/lib/auth";
 import { verifyQRTokenWithReason, type QRRejectReason } from "@/lib/qr-engine";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 import { runNabdForDate, formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
-import { decideScanType, parseHHMMToMinutes } from "@/lib/day-summary";
+import { decideScanWindow, parseHHMMToMinutes } from "@/lib/day-summary";
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "غير مسجل دخول" }, { status: 401 });
     }
 
-    const { token } = await request.json();
+    const { token, confirmEarlyLeave } = await request.json();
 
     if (!token) {
       return NextResponse.json({ error: "Token is required" }, { status: 400 });
@@ -109,19 +109,32 @@ export async function POST(request: NextRequest) {
         employeeId: employee.id,
         timestamp: { gte: today, lt: tomorrow }
       },
-      select: { type: true }
+      select: { type: true, timestamp: true },
+      orderBy: { timestamp: 'asc' }
     });
-    const hasInToday = todayRecords.some((r) => r.type === 'IN');
+    const firstInToday =
+      todayRecords.find((r) => r.type === 'IN')?.timestamp ?? null;
     const hasOutToday = todayRecords.some((r) => r.type === 'OUT');
 
-    const decision = decideScanType(new Date(), settings, hasInToday, hasOutToday);
-    if (decision === 'COMPLETED') {
-      return NextResponse.json({
-        error: "🎉 لقد أكملت يومك بنجاح! سجلت دخولاً وخروجاً اليوم.",
-        type: "completed"
-      }, { status: 429 });
+    // قرار النافذة الوحيد: IN أو OUT أو رفض بسبب محدد — الرفض لا ينشئ أي سجل
+    const decision = decideScanWindow({
+      now: new Date(),
+      settings,
+      firstInToday,
+      hasOutToday,
+      confirmEarlyLeave: confirmEarlyLeave === true,
+    });
+    if (decision.kind === 'REJECTED') {
+      return NextResponse.json(
+        {
+          error: decision.message,
+          reason: decision.reason,
+          requiresConfirmation: decision.requiresConfirmation ?? false,
+        },
+        { status: decision.reason === 'ALREADY_COMPLETED' ? 429 : 409 }
+      );
     }
-    const attendanceType = decision;
+    const attendanceType = decision.kind;
 
     // سياق الدخول: إجازة معتمدة اليوم أو عطلة أسبوعية — يُسجَّل ولا يُحسب تأخيراً
     const todayKey = formatDateKey(today);
@@ -147,9 +160,7 @@ export async function POST(request: NextRequest) {
           : weekendToday
             ? 'تم تسجيل حضورك — يوم عطلة'
             : 'تم تسجيل الحضور بنجاح'
-        : hasInToday
-          ? 'تم تسجيل الخروج بنجاح'
-          : 'تم تسجيل الخروج (بلا تسجيل دخول اليوم)';
+        : 'تم تسجيل الخروج بنجاح';
 
     // الحالة تُحسب في الخادم دائماً؛ سياق الإجازة/العطلة لا يُحسب تأخيراً
     const computedStatus = computeAttendanceStatus(attendanceType, new Date(), settings);

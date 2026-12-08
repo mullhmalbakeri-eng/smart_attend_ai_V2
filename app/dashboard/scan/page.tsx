@@ -27,6 +27,9 @@ export default function EmployeeScanPage() {
   const [selectedLateReason, setSelectedLateReason] = useState<LateReason | null>(null);
   const [lateReasonSaved, setLateReasonSaved] = useState(false);
   const [lateReasonError, setLateReasonError] = useState('');
+  // تأكيد الانصراف المبكر: الخادم يطلب التأكيد أولاً ثم يقبله في المسح التالي
+  const [earlyConfirmNeeded, setEarlyConfirmNeeded] = useState(false);
+  const [pendingEarlyConfirm, setPendingEarlyConfirm] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
   const router = useRouter();
@@ -225,7 +228,7 @@ export default function EmployeeScanPage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(pendingEarlyConfirm ? { token, confirmEarlyLeave: true } : { token }),
       });
       
       console.log('API Response status:', res.status);
@@ -254,6 +257,8 @@ export default function EmployeeScanPage() {
             typeof data.attendance.id === 'number' &&
             typeof data.attendance.lateDurationMinutes === 'number';
           resetLateCard();
+          setPendingEarlyConfirm(false);
+          setEarlyConfirmNeeded(false);
           if (isLate) {
             setLateAttendanceId(data.attendance.id);
             setLateDurationMinutes(data.attendance.lateDurationMinutes);
@@ -278,6 +283,7 @@ export default function EmployeeScanPage() {
         }
       } else {
         const errData = await res.json();
+        if (errData.requiresConfirmation) setEarlyConfirmNeeded(true);
         setErrorMessage(errData.error || 'خطأ في الاتصال بالخادم');
         setShowError(true);
         setResult(null); // إعادة تشغيل الكاميرا تلقائياً للمحاولة التالية
@@ -312,6 +318,8 @@ export default function EmployeeScanPage() {
     setResult(null);
     setShowSuccess(false);
     resetLateCard();
+    setPendingEarlyConfirm(false);
+    setEarlyConfirmNeeded(false);
   };
 
   const handleLogout = async () => {
@@ -367,12 +375,27 @@ export default function EmployeeScanPage() {
             {errorMessage}
           </p>
           <button
-            onClick={() => setShowError(false)}
+            onClick={() => { setShowError(false); setEarlyConfirmNeeded(false); }}
             className="mt-4 px-6 py-2 bg-slate-100 hover:bg-slate-200
                        text-slate-700 rounded-xl text-sm font-medium transition-colors"
           >
             حسناً
           </button>
+          {earlyConfirmNeeded && (
+            <button
+              onClick={() => {
+                setPendingEarlyConfirm(true);
+                setEarlyConfirmNeeded(false);
+                setShowError(false);
+                setResult(null);
+                setIsScanning(true);
+              }}
+              className="mt-4 mr-2 px-6 py-2 bg-amber-500 hover:bg-amber-600
+                         text-white rounded-xl text-sm font-medium transition-colors"
+            >
+              نعم، تسجيل انصراف مبكر
+            </button>
+          )}
         </div>
       )}
 

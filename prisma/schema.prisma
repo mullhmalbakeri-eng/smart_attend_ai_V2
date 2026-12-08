@@ -72,6 +72,10 @@ model CompanySettings {
   workStartTime      String   @default("09:00")
   workEndTime        String   @default("17:00")
   gracePeriodMinutes Int      @default(15)
+  // نوافذ التسجيل: الدخول يفتح قبل بداية الدوام بهذا القدر، والخروج يُغلق بعد نهاية الدوام بهذا القدر
+  checkInOpensMinutesBefore Int @default(60)
+  checkOutClosesMinutesAfter Int @default(240)
+  allowEarlyLeave             Boolean @default(true)
   qrRefreshInterval  Int      @default(30)
   // قائمة IP/شبكات مسموحة (CSV) لتوليد رموز QR بتوكن الشاشة — فارغة يعني الكل مسموح
   screenAllowedIps   String?

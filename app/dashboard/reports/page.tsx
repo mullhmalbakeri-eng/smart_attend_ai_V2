@@ -62,6 +62,7 @@ interface DayCounts {
   out: number;
   earlyLeave: number;
   outWithoutIn: number;
+  missingCheckout: number;
   absent: number;
   onLeave: number;
   activeEmployees: number;
@@ -100,6 +101,7 @@ const EMPTY_SUMMARY: AttendanceSummary = {
   out: 0,
   earlyLeave: 0,
   outWithoutIn: 0,
+  missingCheckout: 0,
   absent: 0,
   onLeave: 0,
   activeEmployees: 0,
@@ -330,6 +332,7 @@ export default function ReportsPage() {
     { label: 'خروج', value: summary.out, previous: summary.previous?.out, icon: LogOut, iconBg: 'bg-blue-600', valueClass: 'text-blue-600' },
     { label: 'خروج مبكر', value: summary.earlyLeave, previous: summary.previous?.earlyLeave, icon: Clock, iconBg: 'bg-orange-500', valueClass: 'text-orange-600' },
     { label: 'خروج بلا دخول', value: summary.outWithoutIn ?? 0, previous: summary.previous?.outWithoutIn, icon: LogOut, iconBg: 'bg-amber-500', valueClass: 'text-amber-600' },
+    { label: 'لم يسجّل انصرافه', value: summary.missingCheckout ?? 0, previous: summary.previous?.missingCheckout, icon: AlertTriangle, iconBg: 'bg-amber-500', valueClass: 'text-amber-600' },
     { label: isTodayBeforeWorkEnd ? 'لم يسجّلوا بعد' : 'غياب', value: summary.absent, previous: summary.previous?.absent, icon: XCircle, iconBg: 'bg-red-600', valueClass: 'text-red-600' },
     { label: 'إجازة', value: summary.onLeave, previous: summary.previous?.onLeave, icon: FileText, iconBg: 'bg-slate-600', valueClass: 'text-slate-700' },
   ];

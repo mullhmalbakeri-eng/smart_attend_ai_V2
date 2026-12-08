@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Users, UserCheck, ClipboardCheck, Plus, FileText, Activity, RefreshCw, LogOut } from "lucide-react";
+import { Users, UserCheck, ClipboardCheck, Plus, FileText, Activity, RefreshCw, LogOut, AlertTriangle } from "lucide-react";
 import useSWR from 'swr';
 import NabdPulseCard from "./components/NabdPulseCard";
 import NabdRhythmCard from "./components/NabdRhythmCard";
@@ -100,7 +100,7 @@ export default function Dashboard() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6 mb-8">
         <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
           <div className="flex items-center justify-between">
             <div>
@@ -153,6 +153,20 @@ export default function Dashboard() {
             </div>
             <div className="w-12 h-12 bg-amber-50 rounded-lg flex items-center justify-center">
               <LogOut className="w-6 h-6 text-amber-600" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-slate-600 mb-1">لم يسجّل انصرافه</p>
+              <p className="text-3xl font-bold text-amber-600">
+                {formatNumber(stats?.missingCheckout || 0)}
+              </p>
+            </div>
+            <div className="w-12 h-12 bg-amber-50 rounded-lg flex items-center justify-center">
+              <AlertTriangle className="w-6 h-6 text-amber-600" />
             </div>
           </div>
         </div>

@@ -11,6 +11,7 @@ interface AttendanceStats {
   absentToday: number;
   lateToday: number;
   outWithoutIn: number;
+  missingCheckout: number;
   totalEmployees: number;
   recentCheckIns: Array<{
     id: string;
@@ -54,6 +55,7 @@ export default function DynamicScanner({
     absentToday: 0,
     lateToday: 0,
     outWithoutIn: 0,
+    missingCheckout: 0,
     totalEmployees: 0,
     recentCheckIns: []
   });
@@ -118,6 +120,7 @@ export default function DynamicScanner({
           absentToday: data.absentToday || 0,
           lateToday: data.lateToday || 0,
           outWithoutIn: data.outWithoutIn || 0,
+          missingCheckout: data.missingCheckout || 0,
           totalEmployees: data.totalEmployees || 0,
           recentCheckIns: data.recentCheckIns || []
         });
@@ -265,7 +268,7 @@ export default function DynamicScanner({
         <p className="text-xl text-[#475569] mt-3">شاشة عرض الباركود لتسجيل الحضور</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
         <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 flex items-center justify-between">
           <div>
             <p className="text-green-600 text-lg font-bold">الحاضرون اليوم</p>
@@ -294,6 +297,14 @@ export default function DynamicScanner({
           <div>
             <p className="text-amber-600 text-lg font-bold">خروج بلا دخول</p>
             <p className="text-4xl font-bold text-amber-700">{stats.outWithoutIn}</p>
+          </div>
+          <AlertCircle className="w-10 h-10 text-amber-600" />
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 flex items-center justify-between">
+          <div>
+            <p className="text-amber-600 text-lg font-bold">لم يسجّل انصرافه</p>
+            <p className="text-4xl font-bold text-amber-700">{stats.missingCheckout}</p>
           </div>
           <AlertCircle className="w-10 h-10 text-amber-600" />
         </div>

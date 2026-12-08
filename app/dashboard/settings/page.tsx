@@ -13,6 +13,9 @@ interface CompanySettings {
   workStartTime: string;
   workEndTime: string;
   gracePeriodMinutes: number;
+  checkInOpensMinutesBefore: number;
+  checkOutClosesMinutesAfter: number;
+  allowEarlyLeave: boolean;
   screenAllowedIps: string | null;
 }
 
@@ -67,6 +70,9 @@ export default function SettingsPage() {
     workStartTime: '09:00',
     workEndTime: '17:00',
     gracePeriodMinutes: 15,
+    checkInOpensMinutesBefore: 60,
+    checkOutClosesMinutesAfter: 240,
+    allowEarlyLeave: true,
     screenAllowedIps: null
   });
   const [loading, setLoading] = useState(true);
@@ -133,6 +139,9 @@ export default function SettingsPage() {
             workStartTime: data.settings.workStartTime || '09:00',
             workEndTime: data.settings.workEndTime || '17:00',
             gracePeriodMinutes: data.settings.gracePeriodMinutes || 15,
+            checkInOpensMinutesBefore: typeof data.settings.checkInOpensMinutesBefore === 'number' ? data.settings.checkInOpensMinutesBefore : 60,
+            checkOutClosesMinutesAfter: typeof data.settings.checkOutClosesMinutesAfter === 'number' ? data.settings.checkOutClosesMinutesAfter : 240,
+            allowEarlyLeave: typeof data.settings.allowEarlyLeave === 'boolean' ? data.settings.allowEarlyLeave : true,
             screenAllowedIps: data.settings.screenAllowedIps || null
           });
         }
@@ -179,6 +188,9 @@ export default function SettingsPage() {
         workStartTime: settings.workStartTime,
         workEndTime: settings.workEndTime,
         gracePeriodMinutes: parseInt(settings.gracePeriodMinutes.toString()),
+        checkInOpensMinutesBefore: parseInt(settings.checkInOpensMinutesBefore.toString()),
+        checkOutClosesMinutesAfter: parseInt(settings.checkOutClosesMinutesAfter.toString()),
+        allowEarlyLeave: settings.allowEarlyLeave,
         screenAllowedIps: settings.screenAllowedIps?.trim() ? settings.screenAllowedIps.trim() : ''
       };
 
@@ -444,6 +456,50 @@ export default function SettingsPage() {
                     onChange={(e) => setSettings({ ...settings, gracePeriodMinutes: parseInt(e.target.value) || 0 })}
                     className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    فتح تسجيل الدخول قبل بداية الدوام (دقائق)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1440"
+                    value={settings.checkInOpensMinutesBefore}
+                    onChange={(e) => setSettings({ ...settings, checkInOpensMinutesBefore: parseInt(e.target.value) || 0 })}
+                    className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    إغلاق تسجيل الانصراف بعد نهاية الدوام (دقائق)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="1440"
+                    value={settings.checkOutClosesMinutesAfter}
+                    onChange={(e) => setSettings({ ...settings, checkOutClosesMinutesAfter: parseInt(e.target.value) || 0 })}
+                    className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">
+                    الانصراف المبكر
+                  </label>
+                  <select
+                    value={settings.allowEarlyLeave ? 'allowed' : 'denied'}
+                    onChange={(e) => setSettings({ ...settings, allowEarlyLeave: e.target.value === 'allowed' })}
+                    className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value="allowed">مسموح مع تأكيد الموظف</option>
+                    <option value="denied">غير مسموح</option>
+                  </select>
                 </div>
               </div>
             </div>
