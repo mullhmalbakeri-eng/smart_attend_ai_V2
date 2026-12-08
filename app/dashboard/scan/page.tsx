@@ -7,6 +7,10 @@ import Link from "next/link";
 import { apiFetch } from '@/lib/fetcher';
 import { formatArabicDateShort, formatDurationMinutes } from '@/lib/format';
 import { LATE_REASON_OPTIONS, type LateReason } from '@/lib/late-reason';
+import {
+  CORRECTION_REASON_CATEGORIES,
+  type CorrectionReasonCategory,
+} from '@/lib/correction-eligibility';
 import type { Html5QrcodeScanner as Html5QrcodeScannerType } from "html5-qrcode";
 
 interface MyCorrection {
@@ -55,6 +59,12 @@ export default function EmployeeScanPage() {
   const [corrInTime, setCorrInTime] = useState('');
   const [corrOutTime, setCorrOutTime] = useState('');
   const [corrReason, setCorrReason] = useState('');
+  const [corrCategory, setCorrCategory] = useState<CorrectionReasonCategory>('FORGOT_SCAN');
+  const [corrSubmitting, setCorrSubmitting] = useState(false);
+  const [showCorrPanel, setShowCorrPanel] = useState(false);
+  const [eligibleDays, setEligibleDays] = useState<Array<{ date: string; problem: string }>>([]);
+  const [monthlyRemaining, setMonthlyRemaining] = useState<number | null>(null);
+  const [monthlyLimit, setMonthlyLimit] = useState(3);
   const [corrMessage, setCorrMessage] = useState('');
   const [corrError, setCorrError] = useState('');
   const [myCorrections, setMyCorrections] = useState<MyCorrection[]>([]);
@@ -230,6 +240,18 @@ export default function EmployeeScanPage() {
       } catch {
         // القائمة اختيارية — النموذج يعمل بدونها
       }
+      try {
+        const res = await apiFetch('/api/attendance/corrections/eligible-days', { cache: 'no-store' });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled) {
+          if (Array.isArray(data.days)) setEligibleDays(data.days);
+          if (typeof data.monthlyRemaining === 'number') setMonthlyRemaining(data.monthlyRemaining);
+          if (typeof data.monthlyLimit === 'number') setMonthlyLimit(data.monthlyLimit);
+        }
+      } catch {
+        // الأيام المؤهلة اختيارية العرض
+      }
     };
     loadMine();
     const interval = setInterval(loadMine, 15000);
@@ -244,8 +266,10 @@ export default function EmployeeScanPage() {
 
   async function submitCorrection(e: React.FormEvent) {
     e.preventDefault();
+    if (corrSubmitting) return;
     setCorrMessage('');
     setCorrError('');
+    setCorrSubmitting(true);
     try {
       const res = await apiFetch('/api/attendance/corrections', {
         method: 'POST',
@@ -255,6 +279,7 @@ export default function EmployeeScanPage() {
           inTime: corrInTime || undefined,
           outTime: corrOutTime || undefined,
           reason: corrReason,
+          reasonCategory: corrCategory,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -267,6 +292,8 @@ export default function EmployeeScanPage() {
       if (data.correction) setMyCorrections((prev) => [data.correction, ...prev]);
     } catch {
       setCorrError('تعذّر إرسال طلب التصحيح — حاول مجدداً');
+    } finally {
+      setCorrSubmitting(false);
     }
   }
 
@@ -619,12 +646,44 @@ export default function EmployeeScanPage() {
           </ul>
         </div>
 
-        {/* طلب تصحيح الحضور */}
-        <div className="mt-6 bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
+        {/* طلب تصحيح الحضور — خلف رابط لئلا يزاحم المسح */}
+        <button
+          type="button"
+          onClick={() => setShowCorrPanel((v) => !v)}
+          className="mt-6 text-sm font-semibold text-blue-700 underline underline-offset-4"
+        >
+          مشكلة في تسجيلك؟
+        </button>
+        {showCorrPanel && (
+        <div className="mt-3 bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
           <h3 className="text-lg font-bold text-slate-900 mb-1">طلب تصحيح الحضور</h3>
-          <p className="text-xs text-slate-500 mb-4">
+          <p className="text-xs text-slate-500 mb-2">
             خلال 3 أيام من تاريخه — يراجعه المدير ويصلك إشعار بقراره.
           </p>
+          {monthlyRemaining !== null && (
+            <p className="text-xs font-semibold text-slate-600 mb-3">
+              بقي لك {monthlyRemaining} من {monthlyLimit} هذا الشهر
+            </p>
+          )}
+          {eligibleDays.length > 0 && (
+            <div className="mb-3 flex flex-wrap gap-2">
+              {eligibleDays.map((d) => (
+                <button
+                  key={d.date}
+                  type="button"
+                  onClick={() => setCorrDate(d.date)}
+                  className={`px-3 py-1.5 rounded-lg border text-sm font-medium ${
+                    corrDate === d.date
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {formatArabicDateShort(new Date(`${d.date}T00:00:00`))} —{' '}
+                  {d.problem === 'MISSING_IN' ? 'بلا دخول' : d.problem === 'MISSING_OUT' ? 'بلا خروج' : 'متأخر'}
+                </button>
+              ))}
+            </div>
+          )}
           <form onSubmit={submitCorrection} className="space-y-3">
             <div className="grid grid-cols-3 gap-2">
               <input
@@ -656,21 +715,35 @@ export default function EmployeeScanPage() {
             <p className="text-[11px] text-slate-500">
               املأ وقت الدخول و/أو وقت الخروج — طلب واحد لليوم كله.
             </p>
+            <select
+              value={corrCategory}
+              onChange={(e) => setCorrCategory(e.target.value as CorrectionReasonCategory)}
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+              aria-label="سبب التصحيح"
+            >
+              {CORRECTION_REASON_CATEGORIES.map((cat) => (
+                <option key={cat.value} value={cat.value}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
             <input
               type="text"
               required
               value={corrReason}
               onChange={(e) => setCorrReason(e.target.value)}
-              placeholder="سبب طلب التصحيح"
+              placeholder="اشرح السبب (10 أحرف على الأقل…)"
               className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
             />
+            <p className="text-[11px] text-slate-500">{corrReason.trim().length} أحرف (10 على الأقل)</p>
             {corrMessage && <p className="text-sm text-green-700 font-semibold">{corrMessage}</p>}
             {corrError && <p className="text-sm text-red-600">{corrError}</p>}
             <button
               type="submit"
-              className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl transition-colors"
+              disabled={corrSubmitting || corrReason.trim().length < 10 || (!corrInTime && !corrOutTime)}
+              className="w-full py-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-bold rounded-xl transition-colors"
             >
-              إرسال طلب التصحيح
+              {corrSubmitting ? 'جارٍ الإرسال…' : 'إرسال طلب التصحيح'}
             </button>
           </form>
           {myCorrections.length > 0 && (
@@ -693,6 +766,7 @@ export default function EmployeeScanPage() {
             </ul>
           )}
         </div>
+        )}
       </div>
     </div>
   );
