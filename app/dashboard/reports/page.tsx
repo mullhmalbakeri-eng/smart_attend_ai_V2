@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Calendar, 
@@ -19,6 +19,7 @@ import {
 import { useToast } from "@/components/ui/toast";
 import { formatArabicDate, formatArabicDateShort, formatNumber } from "@/lib/format";
 import { lateReasonLabel } from "@/lib/late-reason";
+import { selectAttendanceRecordsForDisplay } from "@/lib/attendance-sorting";
 
 interface AttendanceRecord {
   id: number;
@@ -134,6 +135,7 @@ const EMPTY_SUMMARY: AttendanceSummary = {
 export default function ReportsPage() {
   const { addToast } = useToast();
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [showSuperseded, setShowSuperseded] = useState(false);
   // طلبات تصحيح الحضور (للمدير)
   const [corrections, setCorrections] = useState<Array<{
     id: number;
@@ -271,6 +273,11 @@ export default function ReportsPage() {
     }
   }
 
+  const displayedRecords = useMemo(
+    () => selectAttendanceRecordsForDisplay(records, showSuperseded),
+    [records, showSuperseded]
+  );
+
   const handleExport = () => {
     window.print();
   };
@@ -284,7 +291,7 @@ export default function ReportsPage() {
         [`تقرير الحضور - ${formatArabicDate(selectedDate)}`],
         [],
         headers,
-        ...records.map((record) => [
+        ...displayedRecords.map((record) => [
           record.user?.name || record.employee?.name || "غير محدد",
           record.user?.email || record.employee?.email || "",
           record.user?.department?.name || record.employee?.department?.name || "غير محدد",
@@ -610,11 +617,20 @@ export default function ReportsPage() {
           animate="visible"
           className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden"
         >
-          <div className="p-6 border-b border-slate-200">
+          <div className="p-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-xl font-semibold text-slate-900 flex items-center gap-2">
               <Calendar className="w-6 h-6 text-blue-600" />
               سجلات الحضور المتقدمة
             </h3>
+            <label htmlFor="show-superseded" className="no-print inline-flex items-center gap-2 text-sm text-slate-700">
+              <input
+                id="show-superseded"
+                type="checkbox"
+                checked={showSuperseded}
+                onChange={(e) => setShowSuperseded(e.target.checked)}
+              />
+              إظهار السجلات المستبدلة
+            </label>
           </div>
 
           <div className="print-header hidden print:block">
@@ -637,7 +653,7 @@ export default function ReportsPage() {
               </thead>
               <tbody className="divide-y divide-slate-200">
                 <AnimatePresence>
-                  {records.map((record, index) => (
+                  {displayedRecords.map((record, index) => (
                     <motion.tr
                       key={record.id}
                       initial={{ opacity: 0, x: -20 }}
@@ -704,7 +720,7 @@ export default function ReportsPage() {
               </tbody>
             </table>
             
-            {records.length === 0 && (
+            {displayedRecords.length === 0 && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
