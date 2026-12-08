@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
     const from = parseDateKey(date);
     from.setDate(from.getDate() - 95);
 
-    const [employees, settings, attendanceRows, approvedFlags, approvedLeaves] = await Promise.all([
+    const [employees, settings, attendanceRows, approvedFlags, approvedLeaves, approvedCorrections] = await Promise.all([
       prisma.employee.findMany({
         where: { isActive: true },
         orderBy: { id: 'asc' },
@@ -95,11 +95,27 @@ export async function GET(request: NextRequest) {
         },
         select: { employeeId: true, startDate: true, endDate: true },
       }),
+      prisma.attendanceCorrectionRequest.findMany({
+        where: {
+          status: 'APPROVED',
+          type: 'IN',
+          date: { gte: formatDateKey(from), lte: date },
+        },
+        select: { employeeId: true, date: true },
+      }),
     ]);
+
+    // أيام التصحيح المعتمد تُستبعد لموظفيها من خط الأساس (عند الجلب فقط)
+    const correctedKeys = new Set(
+      approvedCorrections.map((c) => `${c.employeeId}|${formatDateKey(c.date)}`)
+    );
+    const baselineRows = attendanceRows.filter(
+      (row) => !correctedKeys.has(`${row.employeeId}|${formatDateKey(row.timestamp)}`)
+    );
 
     // أول IN فقط لكل موظف في كل يوم (الدالة النقية تفرضها أيضاً عبر buildArrivalsFromRows)
     const arrivals = buildArrivalsFromRows(
-      attendanceRows.map((row) => ({
+      baselineRows.map((row) => ({
         employeeId: row.employeeId,
         dateKey: formatDateKey(row.timestamp),
         type: 'IN',

@@ -126,6 +126,7 @@ export async function GET(request: NextRequest) {
         outWithoutIn,
         isCorrection: record.correctionRequestId != null,
         correctionRequestId: record.correctionRequestId ?? null,
+        isSuperseded: record.supersededByCorrectionRequestId != null,
         exempt,
         date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
         time: formatClockTime(record.timestamp),

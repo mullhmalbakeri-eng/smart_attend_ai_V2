@@ -54,6 +54,9 @@ model Attendance {
   // سجل أُنشئ باعتماد طلب تصحيح — يُستبعد من خطوط أساس نبض عند الجلب
   correctionRequestId Int? @unique
   correctionRequest   AttendanceCorrectionRequest? @relation("CorrectionAttendance", fields: [correctionRequestId], references: [id])
+  // سجل أصلي استُبدل بتصحيح معتمد لنفس اليوم والنوع — محفوظ بوسمه ولا يُعدّ في العدّادات
+  supersededByCorrectionRequestId Int?
+  supersededByCorrection AttendanceCorrectionRequest? @relation("CorrectionSuperseded", fields: [supersededByCorrectionRequestId], references: [id])
   decidedByCorrectionRequest AttendanceCorrectionRequest? @relation("CorrectionDecidedAttendance")
 }
 
@@ -75,6 +78,7 @@ model AttendanceCorrectionRequest {
   decidedAttendanceId    Int?      @unique
   decidedAttendance      Attendance? @relation("CorrectionDecidedAttendance", fields: [decidedAttendanceId], references: [id])
   attendances            Attendance[] @relation("CorrectionAttendance")
+  supersededAttendances  Attendance[] @relation("CorrectionSuperseded")
   createdAt              DateTime  @default(now())
 
   @@index([employeeId, status])
@@ -169,6 +173,7 @@ model Notification {
   type      String
   message   String
   link      String?
+  correctionRequestId Int?
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
   // تاريخ اليوم الاستثنائي المرتبط (لإشعارات NABD_SUGGESTED فقط) — يُملأ عند الإنشاء

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifySession } from '@/lib/auth';
 import { computeAttendanceStatus, getAttendanceSettings } from '@/lib/attendance-logic';
-import { formatDateKey } from '@/lib/nabd/exceptional-day';
+import { formatDateKey, parseDateKey } from '@/lib/nabd/exceptional-day';
+import { formatArabicDateShort, formatClockTime } from '@/lib/format';
 
 // POST /api/attendance/corrections/[id]/review  { decision: "APPROVE"|"REJECT", note? }
 // للمدير فقط، ولا يوافق أحد على طلبه هو. عند الاعتماد يُنشأ سجل جديد موسوم
@@ -84,6 +85,27 @@ export async function POST(
         },
         select: { id: true },
       });
+      // الوقت المصحح وحده يُعتمد في العدادات: كل سجل قائم لنفس اليوم والنوع
+      // يُوسم "استُبدل بتصحيح" ويبقى محفوظاً كما هو
+      const dayStart = parseDateKey(formatDateKey(correction.requestedTime));
+      const dayEnd = new Date(dayStart);
+      dayEnd.setDate(dayEnd.getDate() + 1);
+      const existing = await tx.attendance.findMany({
+        where: {
+          employeeId: correction.employeeId,
+          type: correction.type,
+          timestamp: { gte: dayStart, lt: dayEnd },
+          supersededByCorrectionRequestId: null,
+          id: { not: created.id },
+        },
+        select: { id: true },
+      });
+      if (existing.length > 0) {
+        await tx.attendance.updateMany({
+          where: { id: { in: existing.map((e) => e.id) } },
+          data: { supersededByCorrectionRequestId: correction.id },
+        });
+      }
       return tx.attendanceCorrectionRequest.update({
         where: { id },
         data: {
@@ -100,25 +122,22 @@ export async function POST(
       });
     });
 
+    // إشعارات الطلب لدى المدراء تُعلَّم مقروءة عند القرار، وإشعار النتيجة للموظف فقط
+    await prisma.notification.updateMany({
+      where: { correctionRequestId: correction.id, type: 'ATTENDANCE_CORRECTION_REQUESTED' },
+      data: { read: true },
+    });
     const decisionAr = decision === 'APPROVE' ? 'تم اعتماد' : 'تم رفض';
     const typeAr = correction.type === 'IN' ? 'دخول' : 'خروج';
-    const dateKey = formatDateKey(correction.requestedTime);
     const noteSuffix = note ? ` — ${note}` : '';
-    await prisma.notification.createMany({
-      data: [
-        {
-          userId: correction.employeeId,
-          type: 'ATTENDANCE_CORRECTION_REVIEWED',
-          message: `${decisionAr} طلب تصحيح الحضور (${typeAr} ${dateKey})${noteSuffix}`,
-          link: '/dashboard/scan',
-        },
-        {
-          userId: session.id,
-          type: 'ATTENDANCE_CORRECTION_REVIEWED',
-          message: `قمت بـ${decision === 'APPROVE' ? 'اعتماد' : 'رفض'} طلب تصحيح الحضور للموظف ${correction.employee.name} (${typeAr} ${dateKey})`,
-          link: '/dashboard/reports',
-        },
-      ],
+    await prisma.notification.create({
+      data: {
+        userId: correction.employeeId,
+        type: 'ATTENDANCE_CORRECTION_REVIEWED',
+        message: `${decisionAr} طلب تصحيح الحضور (${typeAr} يوم ${formatArabicDateShort(correction.requestedTime)} الساعة ${formatClockTime(correction.requestedTime)})${noteSuffix}`,
+        link: '/dashboard/scan',
+        correctionRequestId: correction.id,
+      },
     });
 
     return NextResponse.json({ success: true, correction: decided });

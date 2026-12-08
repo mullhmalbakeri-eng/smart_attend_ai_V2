@@ -220,12 +220,12 @@ export async function computeDaySummary(
     }),
     prisma.attendance.findMany({
       where: { timestamp: { gte: start, lt: end }, type: 'IN' },
-      select: { employeeId: true, timestamp: true },
+      select: { employeeId: true, timestamp: true, supersededByCorrectionRequestId: true },
       orderBy: { timestamp: 'asc' },
     }),
     prisma.attendance.findMany({
       where: { timestamp: { gte: start, lt: end }, type: 'OUT' },
-      select: { employeeId: true, timestamp: true },
+      select: { employeeId: true, timestamp: true, supersededByCorrectionRequestId: true },
       orderBy: { timestamp: 'asc' },
     }),
     prisma.dayFlag.findUnique({ where: { date: dateKey } }),
@@ -241,14 +241,17 @@ export async function computeDaySummary(
     leaves.map((l) => l.employeeId).filter((id) => activeIds.has(id))
   );
 
+  // السجلات المستبدَلة بتصحيح معتمد محفوظة للعرض ولا تُعدّ — المعتمد وحده يُحسب
   const firstIn = new Map<number, Date>();
   for (const row of ins) {
     if (!activeIds.has(row.employeeId)) continue;
+    if (row.supersededByCorrectionRequestId != null) continue;
     if (!firstIn.has(row.employeeId)) firstIn.set(row.employeeId, row.timestamp);
   }
   const lastOut = new Map<number, Date>();
   for (const row of outs) {
     if (!activeIds.has(row.employeeId)) continue;
+    if (row.supersededByCorrectionRequestId != null) continue;
     lastOut.set(row.employeeId, row.timestamp);
   }
 

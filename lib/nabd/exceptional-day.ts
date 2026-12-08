@@ -122,6 +122,18 @@ function dayRange(dateKey: string): { start: Date; end: Date } {
 }
 
 /**
+ * (موظف|يوم) له تصحيح دخول معتمد — يُستبعد ذلك اليوم لهذا الموظف من خطوط الأساس
+ * عند الجلب فقط (الأصلي والمصحح معاً)، دون تغيير أي دالة نقية.
+ */
+async function approvedCorrectionDayKeys(from: Date, to: Date): Promise<Set<string>> {
+  const reqs = await prisma.attendanceCorrectionRequest.findMany({
+    where: { status: 'APPROVED', type: 'IN', date: { gte: from, lt: to } },
+    select: { employeeId: true, date: true },
+  });
+  return new Set(reqs.map((r) => `${r.employeeId}|${formatDateKey(r.date)}`));
+}
+
+/**
  * القلب النقي: يقرّر هل يُقترح اليوم أم لا.
  *
  * @param sample عينة اليوم (من سجّلوا حضوراً + المتأخرون)
@@ -233,8 +245,10 @@ export async function getDaySample(
     orderBy: { timestamp: 'asc' },
   });
 
+  const correctedKeys = await approvedCorrectionDayKeys(start, end);
   const firstPerEmployee = new Map<number, Date>();
   for (const row of rows) {
+    if (correctedKeys.has(`${row.employeeId}|${dateKey}`)) continue;
     if (!firstPerEmployee.has(row.employeeId)) firstPerEmployee.set(row.employeeId, row.timestamp);
   }
 
@@ -270,10 +284,12 @@ export async function getPriorWorkdayRatios(
     orderBy: { timestamp: 'asc' },
   });
 
-  // أول حضور لكل موظف في كل يوم
+  // أول حضور لكل موظف في كل يوم — مع استبعاد أيام التصحيح المعتمد لموظفيها
+  const correctedKeys = await approvedCorrectionDayKeys(from, start);
   const byDay = new Map<string, Map<number, Date>>();
   for (const row of rows) {
     const key = formatDateKey(row.timestamp);
+    if (correctedKeys.has(`${row.employeeId}|${key}`)) continue;
     let day = byDay.get(key);
     if (!day) {
       day = new Map();
@@ -390,8 +406,10 @@ export async function runNabdForDate(
     select: { employeeId: true, timestamp: true },
     orderBy: { timestamp: 'asc' },
   });
+  const correctedKeys = await approvedCorrectionDayKeys(dayStart, dayEnd);
   const firstInByEmployee = new Map<number, Date>();
   for (const row of dayInRows) {
+    if (correctedKeys.has(`${row.employeeId}|${dateKey}`)) continue;
     if (!firstInByEmployee.has(row.employeeId)) firstInByEmployee.set(row.employeeId, row.timestamp);
   }
   const lateArrivalMinutes = [...firstInByEmployee.values()]

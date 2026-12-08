@@ -109,12 +109,14 @@ export async function POST(request: NextRequest) {
         employeeId: employee.id,
         timestamp: { gte: today, lt: tomorrow }
       },
-      select: { type: true, timestamp: true },
+      select: { type: true, timestamp: true, supersededByCorrectionRequestId: true },
       orderBy: { timestamp: 'asc' }
     });
+    // المستبدَل بتصحيح لا يُحسب في قرار النافذة — المعتمد وحده هو المعتمد
+    const countedToday = todayRecords.filter((r) => r.supersededByCorrectionRequestId == null);
     const firstInToday =
-      todayRecords.find((r) => r.type === 'IN')?.timestamp ?? null;
-    const hasOutToday = todayRecords.some((r) => r.type === 'OUT');
+      countedToday.find((r) => r.type === 'IN')?.timestamp ?? null;
+    const hasOutToday = countedToday.some((r) => r.type === 'OUT');
 
     // قرار النافذة الوحيد: IN أو OUT أو رفض بسبب محدد — الرفض لا ينشئ أي سجل
     const decision = decideScanWindow({

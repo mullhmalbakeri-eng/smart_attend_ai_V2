@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifySession } from '@/lib/auth';
 import { isValidDateKey, parseDateKey } from '@/lib/nabd/exceptional-day';
+import { formatArabicDateShort, formatClockTime } from '@/lib/format';
 
 async function getSession(request: NextRequest) {
   const authToken = request.cookies.get('auth-token')?.value;
@@ -38,8 +39,27 @@ export async function GET(request: NextRequest) {
       take: 100,
     });
 
+    // الوقت المسجل حالياً لنفس اليوم والنوع (يراه المدير قبل قراره)
+    const withExistingTime = await Promise.all(
+      corrections.map(async (c) => {
+        const dayEnd = new Date(c.date);
+        dayEnd.setDate(dayEnd.getDate() + 1);
+        const existing = await prisma.attendance.findFirst({
+          where: {
+            employeeId: c.employeeId,
+            type: c.type,
+            timestamp: { gte: c.date, lt: dayEnd },
+            supersededByCorrectionRequestId: null,
+          },
+          orderBy: { timestamp: 'asc' },
+          select: { timestamp: true },
+        });
+        return { ...c, existingTime: existing?.timestamp ?? null };
+      })
+    );
+
     return NextResponse.json(
-      { corrections },
+      { corrections: withExistingTime },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
@@ -143,6 +163,24 @@ export async function POST(request: NextRequest) {
         employee: { select: { id: true, name: true, email: true } },
       },
     });
+
+    // إشعار لكل مدير عند إرسال الطلب (يُعلَّم مقروءاً عند القرار)
+    const admins = await prisma.employee.findMany({
+      where: { role: 'ADMIN', isActive: true },
+      select: { id: true },
+    });
+    if (admins.length > 0) {
+      const typeAr = type === 'IN' ? 'دخول' : 'خروج';
+      await prisma.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          type: 'ATTENDANCE_CORRECTION_REQUESTED',
+          message: `طلب تصحيح حضور جديد من ${session.name}: ${typeAr} يوم ${formatArabicDateShort(requestedTime)} الساعة ${formatClockTime(requestedTime)} — ${reason}`,
+          link: '/dashboard/reports',
+          correctionRequestId: correction.id,
+        })),
+      });
+    }
 
     return NextResponse.json({ success: true, correction }, { status: 201 });
   } catch (error) {
