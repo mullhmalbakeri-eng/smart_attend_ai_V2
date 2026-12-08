@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { passwordPolicyError } from '@/lib/password';
 import bcrypt from 'bcryptjs';
 
 // لا يُرجَع حقل password أبداً
@@ -45,7 +46,12 @@ export async function POST(req: Request) {
       );
     }
 
-    const hashedPassword = await bcrypt.hash(data.password || '123456', 10);
+    // كلمة المرور إلزامية وبحد أدنى 8 أحرف خادمياً — لا افتراضي أبداً
+    const passwordError = passwordPolicyError(data.password);
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
+    }
+    const hashedPassword = await bcrypt.hash(data.password, 10);
 
     const employee = await prisma.employee.create({
       data: {
@@ -76,6 +82,14 @@ export async function PATCH(req: Request) {
         { error: "id, name, email, and departmentId are required" },
         { status: 400 }
       );
+    }
+
+    // سياسة كلمة المرور الموحدة خادمياً — إذا قُدمت كلمة جديدة فيجب أن تمرّ
+    if (data.password !== undefined) {
+      const passwordError = passwordPolicyError(data.password);
+      if (passwordError) {
+        return NextResponse.json({ error: passwordError }, { status: 400 });
+      }
     }
 
     const newRole = data.role || 'EMPLOYEE';
