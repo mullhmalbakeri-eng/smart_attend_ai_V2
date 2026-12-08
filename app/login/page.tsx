@@ -229,7 +229,7 @@ export default function LoginPage() {
           <div className="mt-6 text-center">
             <p className="text-[#475569] text-sm">
               تحتاج مساعدة؟{" "}
-              <Link href="#" className="text-blue-600 hover:text-blue-700 font-medium">
+              <Link href="/forgot-password" className="text-blue-600 hover:text-blue-700 font-medium">
                 تواصل مع الدعم الفني
               </Link>
             </p>
