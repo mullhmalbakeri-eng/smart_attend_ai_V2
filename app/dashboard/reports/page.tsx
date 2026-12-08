@@ -17,7 +17,7 @@ import {
   ShieldCheck
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
-import { formatArabicDate, formatNumber } from "@/lib/format";
+import { formatArabicDate, formatArabicDateShort, formatClockTime, formatNumber } from "@/lib/format";
 import { lateReasonLabel } from "@/lib/late-reason";
 
 interface AttendanceRecord {
@@ -41,6 +41,7 @@ interface AttendanceRecord {
   status: string;
   outWithoutIn?: boolean;
   isCorrection?: boolean;
+  isSuperseded?: boolean;
   lateReason?: string | null;
   statusBadge: {
     text: string;
@@ -129,6 +130,7 @@ export default function ReportsPage() {
     reason: string;
     status: string;
     note: string | null;
+    existingTime?: string | null;
     employee: { id: number; name: string; email: string };
     reviewer: { id: number; name: string } | null;
   }>>([]);
@@ -376,7 +378,6 @@ export default function ReportsPage() {
   const summaryRow2 = [
     { label: 'خروج', value: summary.out, previous: summary.previous?.out, icon: LogOut, iconBg: 'bg-blue-600', valueClass: 'text-blue-600' },
     { label: 'خروج مبكر', value: summary.earlyLeave, previous: summary.previous?.earlyLeave, icon: Clock, iconBg: 'bg-orange-500', valueClass: 'text-orange-600' },
-    { label: 'خروج بلا دخول', value: summary.outWithoutIn ?? 0, previous: summary.previous?.outWithoutIn, icon: LogOut, iconBg: 'bg-amber-500', valueClass: 'text-amber-600' },
     { label: 'لم يسجّل انصرافه', value: summary.missingCheckout ?? 0, previous: summary.previous?.missingCheckout, icon: AlertTriangle, iconBg: 'bg-amber-500', valueClass: 'text-amber-600' },
     { label: isTodayBeforeWorkEnd ? 'لم يسجّلوا بعد' : 'غياب', value: summary.absent, previous: summary.previous?.absent, icon: XCircle, iconBg: 'bg-red-600', valueClass: 'text-red-600' },
     { label: 'إجازة', value: summary.onLeave, previous: summary.previous?.onLeave, icon: FileText, iconBg: 'bg-slate-600', valueClass: 'text-slate-700' },
@@ -651,6 +652,11 @@ export default function ReportsPage() {
                             تصحيح معتمد
                           </span>
                         )}
+                        {record.isSuperseded && (
+                          <span className="block mt-1 text-[11px] font-semibold text-slate-500">
+                            استُبدل بتصحيح
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-sm text-slate-900">
@@ -703,17 +709,19 @@ export default function ReportsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-slate-800">{c.employee.name}</span>
                     <span>
-                      {c.type === 'IN' ? 'دخول' : 'خروج'} —{' '}
-                      {new Date(c.requestedTime).toLocaleString('ar-EG', {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                      })}
+                      {c.type === 'IN' ? 'دخول' : 'خروج'} — {formatArabicDateShort(new Date(c.requestedTime))}{' '}
+                      الساعة {formatClockTime(new Date(c.requestedTime))}
                     </span>
                     <span className="font-semibold">
                       {c.status === 'PENDING' ? 'معلّق' : c.status === 'APPROVED' ? 'معتمد' : 'مرفوض'}
                     </span>
                   </div>
                   <p className="mt-1 text-slate-500">سبب الطلب: {c.reason}</p>
+                  {c.existingTime && (
+                    <p className="mt-1 text-slate-500">
+                      الوقت المسجل حالياً: {formatClockTime(new Date(c.existingTime))}
+                    </p>
+                  )}
                   {c.note && <p className="mt-1 text-slate-500">ملاحظة المراجعة: {c.note}</p>}
                   {c.reviewer && <p className="mt-1 text-slate-500">راجعه: {c.reviewer.name}</p>}
                   {c.status === 'PENDING' && (

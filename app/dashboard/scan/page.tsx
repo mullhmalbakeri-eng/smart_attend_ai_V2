@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Camera, X, CheckCircle, AlertCircle, ArrowRight, User, Smartphone, Calendar } from "lucide-react";
 import Link from "next/link";
 import { apiFetch } from '@/lib/fetcher';
-import { formatDurationMinutes } from '@/lib/format';
+import { formatArabicDateShort, formatClockTime, formatDurationMinutes } from '@/lib/format';
 import { LATE_REASON_OPTIONS, type LateReason } from '@/lib/late-reason';
 import type { Html5QrcodeScanner as Html5QrcodeScannerType } from "html5-qrcode";
 
@@ -659,8 +659,8 @@ export default function EmployeeScanPage() {
               {myCorrections.map((c) => (
                 <li key={c.id} className="bg-slate-50 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
                   <span>
-                    {c.type === 'IN' ? 'دخول' : 'خروج'} — {localDateKey(new Date(c.requestedTime))}{' '}
-                    {new Date(c.requestedTime).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                    {c.type === 'IN' ? 'دخول' : 'خروج'} — {formatArabicDateShort(new Date(c.requestedTime))}{' '}
+                    {formatClockTime(new Date(c.requestedTime))}
                     <span className="text-slate-500"> — {c.reason}</span>
                     {c.note ? <span className="text-slate-500"> — {c.note}</span> : null}
                   </span>

@@ -268,7 +268,7 @@ export default function DynamicScanner({
         <p className="text-xl text-[#475569] mt-3">شاشة عرض الباركود لتسجيل الحضور</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6">
         <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 flex items-center justify-between">
           <div>
             <p className="text-green-600 text-lg font-bold">الحاضرون اليوم</p>
@@ -289,14 +289,6 @@ export default function DynamicScanner({
           <div>
             <p className="text-amber-600 text-lg font-bold">المتأخرون اليوم</p>
             <p className="text-4xl font-bold text-amber-700">{stats.lateToday}</p>
-          </div>
-          <AlertCircle className="w-10 h-10 text-amber-600" />
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 flex items-center justify-between">
-          <div>
-            <p className="text-amber-600 text-lg font-bold">خروج بلا دخول</p>
-            <p className="text-4xl font-bold text-amber-700">{stats.outWithoutIn}</p>
           </div>
           <AlertCircle className="w-10 h-10 text-amber-600" />
         </div>
