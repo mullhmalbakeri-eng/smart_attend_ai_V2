@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
         where: {
           status: 'APPROVED',
           type: 'IN',
-          date: { gte: formatDateKey(from), lte: date },
+          date: { gte: from, lt: endExclusive },
         },
         select: { employeeId: true, date: true },
       }),

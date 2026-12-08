@@ -56,6 +56,8 @@ export default function NabdPulseCard() {
   // سقف الإعفاء القابل للتحرير عند الاعتماد (HH:MM، فارغ = بلا سقف/السلوك القديم)
   const [capInput, setCapInput] = useState("");
 
+  const [loadError, setLoadError] = useState(false);
+
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/nabd/days", { cache: "no-store" });
@@ -63,12 +65,18 @@ export default function NabdPulseCard() {
         setVisible(false);
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        setLoadError(true);
+        setVisible(true);
+        return;
+      }
       const json: NabdPayload = await res.json();
+      setLoadError(false);
       setData(json);
       setVisible(true);
     } catch {
-      // صامت: لا نعرض بطاقتك لغير الأدمن
+      setLoadError(true);
+      setVisible(true);
     }
   }, []);
 
@@ -183,6 +191,25 @@ export default function NabdPulseCard() {
       setBusy(false);
     }
   };
+
+  if (loadError) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 mb-8">
+        <h2 className="text-lg font-bold text-[#1e293b] mb-1">نبض الشركة</h2>
+        <p className="text-sm text-slate-600 mt-3">تعذّر تحميل بيانات النبض الآن.</p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoadError(false);
+            load();
+          }}
+          className="mt-3 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded-lg"
+        >
+          إعادة المحاولة
+        </button>
+      </div>
+    );
+  }
 
   if (!visible || !data) return null;
 

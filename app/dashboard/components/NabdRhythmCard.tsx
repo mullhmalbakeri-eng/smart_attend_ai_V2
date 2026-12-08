@@ -54,6 +54,8 @@ function localDateKey(date: Date): string {
 export default function NabdRhythmCard() {
   const [data, setData] = useState<PersonalPayload | null>(null);
   const [visible, setVisible] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   // true عندما قيّمنا آخر يوم فيه حضور بدل اليوم (لا دخول اليوم في القاعدة)
   const [usingLatestAttendanceDate, setUsingLatestAttendanceDate] = useState(false);
 
@@ -91,7 +93,12 @@ export default function NabdRhythmCard() {
           setVisible(false);
           return;
         }
-        if (!res.ok) return;
+        if (!res.ok) {
+          // خطأ خادم/شبكة: البطاقة تبقى ظاهرة برسالة خطأ وإعادة محاولة (لا تختفي)
+          setLoadError(true);
+          setVisible(true);
+          return;
+        }
         const json: PersonalPayload = await res.json();
         if (cancelled) return;
         setData(json);
@@ -99,13 +106,35 @@ export default function NabdRhythmCard() {
         setUsingLatestAttendanceDate(usingLatest || json.date !== todayKey);
         setVisible(true);
       } catch {
-        // صامت: لا نعرض بطاقتك لغير الأدمن
+        if (!cancelled) {
+          setLoadError(true);
+          setVisible(true);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
+
+  if (loadError) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 mb-8">
+        <h2 className="text-lg font-bold text-[#1e293b] mb-1">إيقاع الموظف الشخصي</h2>
+        <p className="text-sm text-slate-600 mt-3">تعذّر تحميل ملاحظات الإيقاع الآن.</p>
+        <button
+          type="button"
+          onClick={() => {
+            setLoadError(false);
+            setAttempt((a) => a + 1);
+          }}
+          className="mt-3 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-lg"
+        >
+          إعادة المحاولة
+        </button>
+      </div>
+    );
+  }
 
   if (!visible || !data) return null;
 
