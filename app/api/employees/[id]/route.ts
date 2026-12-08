@@ -79,7 +79,11 @@ export async function PATCH(
       role,
       departmentId: parseInt(departmentId)
     };
-    if (password) updateData.password = await bcrypt.hash(password, 10);
+    if (password) {
+      updateData.password = await bcrypt.hash(password, 10);
+      updateData.failedLoginAttempts = 0;
+      updateData.lockedUntil = null;
+    }
     if (invalidatesSessions) updateData.tokenVersion = { increment: 1 };
 
     const employee = await prisma.employee.update({

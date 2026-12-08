@@ -106,7 +106,9 @@ export async function PATCH(req: Request) {
         name: data.name,
         role: newRole,
         departmentId,
-        ...(data.password ? { password: await bcrypt.hash(data.password, 10) } : {}),
+        ...(data.password
+          ? { password: await bcrypt.hash(data.password, 10), failedLoginAttempts: 0, lockedUntil: null }
+          : {}),
         ...(invalidatesSessions ? { tokenVersion: { increment: 1 } } : {}),
       },
       select: employeeSelect,

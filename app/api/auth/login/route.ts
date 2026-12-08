@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { signSession } from '@/lib/auth';
+import { failedLoginState, isLoginLocked, lockRemainingMinutes } from '@/lib/login-lockout';
 
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'http://localhost:3000';
 
@@ -77,8 +78,57 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const lockedUntil = user.lockedUntil ?? null;
+    if (lockedUntil && isLoginLocked(lockedUntil)) {
+      return NextResponse.json(
+        {
+          error: `حسابك مقفل مؤقتاً بسبب محاولات خاطئة. حاول بعد ${lockRemainingMinutes(lockedUntil)} دقيقة`,
+          lockedUntil,
+          retryAfterMinutes: lockRemainingMinutes(lockedUntil),
+        },
+        {
+          status: 429,
+          headers: {
+            'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+            'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          }
+        }
+      );
+    }
+
     const passwordMatch = await bcrypt.compare(password, user.password);
     if (!passwordMatch) {
+      const expiredLockReset = lockedUntil && !isLoginLocked(lockedUntil);
+      const currentAttempts = expiredLockReset ? 0 : (user.failedLoginAttempts ?? 0);
+      const lockout = failedLoginState(currentAttempts);
+
+      await prisma.employee.update({
+        where: { id: user.id },
+        data: {
+          failedLoginAttempts: lockout.failedLoginAttempts,
+          lockedUntil: lockout.lockedUntil,
+        },
+      });
+
+      if (lockout.lockedUntil) {
+        return NextResponse.json(
+          {
+            error: `تم قفل الحساب مؤقتاً بعد 5 محاولات خاطئة. حاول بعد ${lockRemainingMinutes(lockout.lockedUntil)} دقيقة`,
+            lockedUntil: lockout.lockedUntil,
+            retryAfterMinutes: lockRemainingMinutes(lockout.lockedUntil),
+          },
+          {
+            status: 429,
+            headers: {
+              'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+              'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+              'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+            }
+          }
+        );
+      }
+
       return NextResponse.json(
         { error: "كلمة المرور غير صحيحة" },
         {
@@ -90,6 +140,13 @@ export async function POST(request: NextRequest) {
           }
         }
       );
+    }
+
+    if ((user.failedLoginAttempts ?? 0) > 0 || user.lockedUntil) {
+      await prisma.employee.update({
+        where: { id: user.id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+      });
     }
     
     const token = await signSession({

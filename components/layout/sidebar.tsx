@@ -61,6 +61,13 @@ const menuItems = [
     adminOnly: false
   },
   {
+    name: 'تغيير كلمة المرور',
+    description: 'تغيير كلمة مرور حسابك',
+    href: '/dashboard/change-password',
+    icon: UserCheck,
+    adminOnly: false
+  },
+  {
     name: 'الإعدادات',
     description: 'إعدادات النظام',
     href: '/dashboard/settings',
