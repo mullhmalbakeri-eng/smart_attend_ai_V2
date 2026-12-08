@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/auth";
 import { findActiveScreenToken, validateAllowedIpList } from "@/lib/screen-token-db";
+import {
+  GRACE_PERIOD_MINUTES_MAX,
+  GRACE_PERIOD_MINUTES_MIN,
+  isEndTimeAfterStart,
+  isValidTimeHHMM,
+  validateIntegerInRange,
+} from "@/lib/company-settings-validation";
 
 const DEFAULT_LOGO_URL = '/logo.png';
 
@@ -80,18 +87,80 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const data = await request.json();
-    console.log('Company Settings API - Updating settings:', data);
+    const sessionToken = request.cookies.get('auth-token')?.value;
+    const session = sessionToken ? await verifySession(sessionToken) : null;
+    if (!session) {
+      return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+    }
+    if (session.role?.toUpperCase() !== 'ADMIN') {
+      return NextResponse.json({ error: 'غير مصرح لك بهذا الإجراء' }, { status: 403 });
+    }
 
-    // تحقق رابط الشعار قبل أي كتابة: http(s) أو مسار نسبي يبدأ بـ / فقط
-    const logoValidation = validateLogoUrl(data.logoUrl);
-    if (!logoValidation.ok) {
+    const data = await request.json();
+
+    const existingSettings = await prisma.companySettings.findFirst({
+      orderBy: { createdAt: 'desc' }
+    });
+
+    // تحقق رابط الشعار قبل أي كتابة (فقط عند تقديمه): http(s) أو مسار نسبي يبدأ بـ /
+    const logoValidation = data.logoUrl === undefined ? null : validateLogoUrl(data.logoUrl);
+    if (logoValidation && !logoValidation.ok) {
       return NextResponse.json(
         { error: 'رابط الشعار غير صالح: يجب أن يكون رابط http(s) أو مساراً نسبياً يبدأ بـ /' },
         { status: 400 }
       );
     }
-    const logoUrl = logoValidation.value;
+    const logoUrl = logoValidation?.ok ? logoValidation.value : undefined;
+
+    let companyName: string | undefined;
+    if (data.companyName !== undefined) {
+      if (typeof data.companyName !== 'string' || !data.companyName.trim()) {
+        return NextResponse.json({ error: 'اسم الشركة مطلوب' }, { status: 400 });
+      }
+      if (data.companyName.trim().length > 200) {
+        return NextResponse.json({ error: 'اسم الشركة طويل جداً (الحد الأقصى 200 حرفاً)' }, { status: 400 });
+      }
+      companyName = data.companyName.trim();
+    }
+
+    let workStartTime: string | undefined;
+    if (data.workStartTime !== undefined) {
+      if (!isValidTimeHHMM(data.workStartTime)) {
+        return NextResponse.json({ error: 'وقت البداية غير صحيح: يجب أن يكون بصيغة HH:MM' }, { status: 400 });
+      }
+      workStartTime = data.workStartTime;
+    }
+
+    let workEndTime: string | undefined;
+    if (data.workEndTime !== undefined) {
+      if (!isValidTimeHHMM(data.workEndTime)) {
+        return NextResponse.json({ error: 'وقت النهاية غير صحيح: يجب أن يكون بصيغة HH:MM' }, { status: 400 });
+      }
+      workEndTime = data.workEndTime;
+    }
+
+    if (workStartTime !== undefined || workEndTime !== undefined) {
+      const candidateStartTime = workStartTime ?? existingSettings?.workStartTime ?? '09:00';
+      const candidateEndTime = workEndTime ?? existingSettings?.workEndTime ?? '17:00';
+      if (!isValidTimeHHMM(candidateStartTime) || !isValidTimeHHMM(candidateEndTime)) {
+        return NextResponse.json({ error: 'وقت البداية/النهاية المخزّن غير صحيح' }, { status: 400 });
+      }
+      if (!isEndTimeAfterStart(candidateStartTime, candidateEndTime)) {
+        return NextResponse.json({ error: 'وقت النهاية يجب أن يكون بعد وقت البداية' }, { status: 400 });
+      }
+    }
+
+    let gracePeriodMinutes: number | undefined;
+    if (data.gracePeriodMinutes !== undefined) {
+      const check = validateIntegerInRange(
+        data.gracePeriodMinutes,
+        GRACE_PERIOD_MINUTES_MIN,
+        GRACE_PERIOD_MINUTES_MAX,
+        'السماح بالتأخير (دقائق)'
+      );
+      if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
+      gracePeriodMinutes = check.value;
+    }
 
     // قائمة الشبكات المسموحة للشاشة (اختيارية): فارغة تعني الكل مسموح
     let screenAllowedIps: string | null = null;
@@ -106,7 +175,7 @@ export async function POST(request: NextRequest) {
       screenAllowedIps = trimmedIps ? trimmedIps : null;
     }
 
-    // نوافذ التسجيل (اختيارية عند الحفظ): أعداد صحيحة غير سالبة والانصراف المبكر منطقي
+    // كل الحقول الرقمية عند التقديم: عدد صحيح + حدود صريحة؛ الغياب يعني عدم التغيير
     const scanWindowFields: {
       checkInOpensMinutesBefore?: number;
       checkOutClosesMinutesAfter?: number;
@@ -114,28 +183,17 @@ export async function POST(request: NextRequest) {
       correctionMonthlyLimit?: number;
       correctionDeadlineDays?: number;
     } = {};
-    for (const field of ['correctionMonthlyLimit', 'correctionDeadlineDays'] as const) {
+    const integerFields = [
+      { field: 'correctionMonthlyLimit', min: 0, max: 366, label: 'حد التصحيح الشهري' },
+      { field: 'correctionDeadlineDays', min: 0, max: 366, label: 'مهلة التصحيح' },
+      { field: 'checkInOpensMinutesBefore', min: 0, max: 1440, label: 'فتح الحضور قبل البداية' },
+      { field: 'checkOutClosesMinutesAfter', min: 0, max: 1440, label: 'إغلاق الانصراف بعد النهاية' },
+    ] as const;
+    for (const { field, min, max, label } of integerFields) {
       if (data[field] !== undefined) {
-        const value = Number(data[field]);
-        if (!Number.isInteger(value) || value < 0 || value > 366) {
-          return NextResponse.json(
-            { error: 'قيم سياسة التصحيح غير صحيحة: يجب أن تكون أعداداً صحيحة غير سالبة' },
-            { status: 400 }
-          );
-        }
-        scanWindowFields[field] = value;
-      }
-    }
-    for (const field of ['checkInOpensMinutesBefore', 'checkOutClosesMinutesAfter'] as const) {
-      if (data[field] !== undefined) {
-        const value = Number(data[field]);
-        if (!Number.isInteger(value) || value < 0 || value > 1440) {
-          return NextResponse.json(
-            { error: 'قيم نوافذ التسجيل غير صحيحة: يجب أن تكون أعداداً صحيحة غير سالبة (دقائق)' },
-            { status: 400 }
-          );
-        }
-        scanWindowFields[field] = value;
+        const check = validateIntegerInRange(data[field], min, max, label);
+        if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
+        scanWindowFields[field] = check.value;
       }
     }
     if (data.allowEarlyLeave !== undefined) {
@@ -148,41 +206,30 @@ export async function POST(request: NextRequest) {
       scanWindowFields.allowEarlyLeave = data.allowEarlyLeave;
     }
 
-    // Check if user has admin permissions (you might want to add proper auth here)
-    // For now, we'll proceed without auth check as requested
-
-    // Check if settings exist
-    const existingSettings = await prisma.companySettings.findFirst({
-      orderBy: { createdAt: 'desc' }
-    });
+    const settingsPatch = {
+      ...(companyName !== undefined ? { companyName } : {}),
+      ...(data.logoUrl !== undefined ? { logoUrl } : {}),
+      ...(workStartTime !== undefined ? { workStartTime } : {}),
+      ...(workEndTime !== undefined ? { workEndTime } : {}),
+      ...(gracePeriodMinutes !== undefined ? { gracePeriodMinutes } : {}),
+      ...scanWindowFields,
+      ...(data.screenAllowedIps !== undefined ? { screenAllowedIps } : {}),
+    };
 
     let settings;
     if (existingSettings) {
-      // Update existing settings
+      // Update existing settings — لا نلمس الحقول غير المقدمة
       settings = await prisma.companySettings.update({
         where: { id: existingSettings.id },
-        data: {
-          companyName: data.companyName,
-          logoUrl,
-          workStartTime: data.workStartTime,
-          workEndTime: data.workEndTime,
-          gracePeriodMinutes: data.gracePeriodMinutes,
-          ...scanWindowFields,
-          ...(data.screenAllowedIps !== undefined ? { screenAllowedIps } : {}),
-        }
+        data: settingsPatch,
       });
     } else {
       // Create new settings
       settings = await prisma.companySettings.create({
         data: {
-          companyName: data.companyName,
-          logoUrl,
-          workStartTime: data.workStartTime,
-          workEndTime: data.workEndTime,
-          gracePeriodMinutes: data.gracePeriodMinutes,
-          ...scanWindowFields,
-          ...(data.screenAllowedIps !== undefined ? { screenAllowedIps } : {}),
-        }
+          ...settingsPatch,
+          logoUrl: logoUrl ?? DEFAULT_LOGO_URL,
+        },
       });
     }
 

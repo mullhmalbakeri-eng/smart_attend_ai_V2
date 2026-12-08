@@ -86,7 +86,11 @@ export default function DashboardLayout({
   useEffect(() => {
     if (!mounted) return;
     if (userRole && userRole.toUpperCase() !== "ADMIN") {
-      if (pathname !== '/dashboard/scan' && pathname !== '/dashboard/leaves') {
+      if (
+        pathname !== '/dashboard/scan' &&
+        pathname !== '/dashboard/leaves' &&
+        pathname !== '/dashboard/change-password'
+      ) {
         router.push('/dashboard/scan');
       }
     }

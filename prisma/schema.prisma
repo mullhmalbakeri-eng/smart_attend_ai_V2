@@ -18,6 +18,9 @@ model Employee {
   isActive           Boolean        @default(true)
   // نسخة الجلسة: زيادتها (تغيير كلمة المرور/الدور/التعطيل) تُبطل كل التوكنات الأقدم
   tokenVersion       Int            @default(0)
+  // حماية تسجيل الدخول: 5 محاولات خاطئة ثم قفل 15 دقيقة
+  failedLoginAttempts Int           @default(0)
+  lockedUntil        DateTime?
   createdAt          DateTime       @default(now())
   attendances        Attendance[]
   correctionRequests AttendanceCorrectionRequest[] @relation("CorrectionRequests")

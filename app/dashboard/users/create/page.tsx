@@ -25,7 +25,7 @@ export default function CreateUserPage() {
         full_name: fullName,
         email,
         role: "student",
-        password: "123456",
+        password: "",
         department_id: Number(departmentId)
       }),
     });

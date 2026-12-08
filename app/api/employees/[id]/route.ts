@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import { passwordPolicyError } from "@/lib/password";
 import bcrypt from "bcryptjs";
 
 // تعطيل موظف (soft delete) — بلا حذف بيانات الحضور
@@ -57,6 +58,14 @@ export async function PATCH(
     const body = await request.json();
     const { name, role, departmentId, password } = body;
 
+    // سياسة كلمة المرور الموحدة خادمياً — إذا قُدمت كلمة جديدة فيجب أن تمرّ
+    if (password !== undefined) {
+      const passwordError = passwordPolicyError(password);
+      if (passwordError) {
+        return NextResponse.json({ error: passwordError }, { status: 400 });
+      }
+    }
+
     const existing = await prisma.employee.findUnique({
       where: { id },
       select: { role: true },
@@ -70,7 +79,11 @@ export async function PATCH(
       role,
       departmentId: parseInt(departmentId)
     };
-    if (password) updateData.password = await bcrypt.hash(password, 10);
+    if (password) {
+      updateData.password = await bcrypt.hash(password, 10);
+      updateData.failedLoginAttempts = 0;
+      updateData.lockedUntil = null;
+    }
     if (invalidatesSessions) updateData.tokenVersion = { increment: 1 };
 
     const employee = await prisma.employee.update({

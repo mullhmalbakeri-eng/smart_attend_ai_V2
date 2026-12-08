@@ -11,7 +11,13 @@ export async function GET(request: NextRequest) {
     // سبب التأخير للمدير فقط — غيره لا يراه في هذه الاستجابة أبداً
     const sessionToken = request.cookies.get('auth-token')?.value;
     const session = sessionToken ? await verifySession(sessionToken) : null;
-    const isAdminSession = session?.role?.toUpperCase() === 'ADMIN';
+    if (!session) {
+      return NextResponse.json({ error: 'غير مسجل دخول' }, { status: 401 });
+    }
+    const isAdminSession = session.role?.toUpperCase() === 'ADMIN';
+    if (!isAdminSession) {
+      return NextResponse.json({ error: 'غير مصرح لك بهذا الإجراء' }, { status: 403 });
+    }
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
