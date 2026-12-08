@@ -226,6 +226,8 @@ export async function getDaySample(
       type: 'IN',
       timestamp: { gte: start, lt: end },
       employee: { isActive: true },
+      // السجلات المصححة المعتمدة مستبعدة من خطوط الأساس (الجلب فقط — الدوال النقية كما هي)
+      correctionRequestId: null,
     },
     select: { employeeId: true, timestamp: true },
     orderBy: { timestamp: 'asc' },
@@ -261,6 +263,8 @@ export async function getPriorWorkdayRatios(
       type: 'IN',
       timestamp: { gte: from, lt: start },
       employee: { isActive: true },
+      // السجلات المصححة المعتمدة مستبعدة من خطوط الأساس (الجلب فقط — الدوال النقية كما هي)
+      correctionRequestId: null,
     },
     select: { employeeId: true, timestamp: true },
     orderBy: { timestamp: 'asc' },
@@ -382,7 +386,7 @@ export async function runNabdForDate(
   const dayEnd = new Date(dayStart);
   dayEnd.setDate(dayEnd.getDate() + 1);
   const dayInRows = await prisma.attendance.findMany({
-    where: { type: 'IN', timestamp: { gte: dayStart, lt: dayEnd }, employee: { isActive: true } },
+    where: { type: 'IN', timestamp: { gte: dayStart, lt: dayEnd }, employee: { isActive: true }, correctionRequestId: null },
     select: { employeeId: true, timestamp: true },
     orderBy: { timestamp: 'asc' },
   });

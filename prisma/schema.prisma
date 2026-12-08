@@ -20,6 +20,8 @@ model Employee {
   tokenVersion       Int            @default(0)
   createdAt          DateTime       @default(now())
   attendances        Attendance[]
+  correctionRequests AttendanceCorrectionRequest[] @relation("CorrectionRequests")
+  reviewedCorrections AttendanceCorrectionRequest[] @relation("CorrectionReviewer")
   qrTokens           QrToken[]
   leaveRequests      LeaveRequest[] @relation("EmployeeLeaveRequests")
   reviewedLeaves     LeaveRequest[] @relation("ReviewerLeaveRequests")
@@ -49,6 +51,33 @@ model Attendance {
   lateReason LateReason?
   employeeId Int
   employee   Employee   @relation(fields: [employeeId], references: [id])
+  // سجل أُنشئ باعتماد طلب تصحيح — يُستبعد من خطوط أساس نبض عند الجلب
+  correctionRequestId Int? @unique
+  correctionRequest   AttendanceCorrectionRequest? @relation("CorrectionAttendance", fields: [correctionRequestId], references: [id])
+  decidedByCorrectionRequest AttendanceCorrectionRequest? @relation("CorrectionDecidedAttendance")
+}
+
+// طلب تصحيح حضور: الموظف يطلب خلال 3 أيام، والمدير يوافق/يرفض بملاحظة.
+// عند الاعتماد يُنشأ سجل Attendance جديد موسوم بهذا الطلب — لا يُعدَّل أي سجل موجود.
+model AttendanceCorrectionRequest {
+  id                     Int       @id @default(autoincrement())
+  employeeId             Int
+  employee               Employee  @relation("CorrectionRequests", fields: [employeeId], references: [id])
+  date                   DateTime
+  type                   String
+  requestedTime          DateTime
+  reason                 String
+  status                 String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  note                   String?
+  reviewedById           Int?
+  reviewer               Employee? @relation("CorrectionReviewer", fields: [reviewedById], references: [id])
+  reviewedAt             DateTime?
+  decidedAttendanceId    Int?      @unique
+  decidedAttendance      Attendance? @relation("CorrectionDecidedAttendance", fields: [decidedAttendanceId], references: [id])
+  attendances            Attendance[] @relation("CorrectionAttendance")
+  createdAt              DateTime  @default(now())
+
+  @@index([employeeId, status])
 }
 
 model QrToken {

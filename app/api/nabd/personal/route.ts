@@ -74,6 +74,8 @@ export async function GET(request: NextRequest) {
           type: 'IN',
           timestamp: { gte: from, lt: endExclusive },
           employee: { isActive: true },
+          // السجلات المصححة المعتمدة مستبعدة من خطوط الأساس
+          correctionRequestId: null,
         },
         select: { employeeId: true, timestamp: true, lateReason: true },
         orderBy: { timestamp: 'asc' },

@@ -40,6 +40,7 @@ interface AttendanceRecord {
   type: string;
   status: string;
   outWithoutIn?: boolean;
+  isCorrection?: boolean;
   lateReason?: string | null;
   statusBadge: {
     text: string;
@@ -119,6 +120,20 @@ const EMPTY_SUMMARY: AttendanceSummary = {
 export default function ReportsPage() {
   const { addToast } = useToast();
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  // طلبات تصحيح الحضور (للمدير)
+  const [corrections, setCorrections] = useState<Array<{
+    id: number;
+    date: string;
+    type: string;
+    requestedTime: string;
+    reason: string;
+    status: string;
+    note: string | null;
+    employee: { id: number; name: string; email: string };
+    reviewer: { id: number; name: string } | null;
+  }>>([]);
+  const [reviewNotes, setReviewNotes] = useState<Record<number, string>>({});
+  const [corrMessage, setCorrMessage] = useState('');
   const [summary, setSummary] = useState<AttendanceSummary>(EMPTY_SUMMARY);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -126,11 +141,42 @@ export default function ReportsPage() {
   const [companyName, setCompanyName] = useState("شركة الاتحاد");
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/immutability -- دوال مُعلنة (hoisted) تُستدعى داخل effect بعد اكتمال الرندر
     loadLatestDateWithAttendance();
-    // eslint-disable-next-line react-hooks/immutability
     loadCompanyName();
+    fetchCorrections();
   }, []);
+
+  async function fetchCorrections() {
+    try {
+      const response = await fetch('/api/attendance/corrections', { cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (Array.isArray(data.corrections)) setCorrections(data.corrections);
+    } catch {
+      // القسم اختياري — غيابه لا يعطل التقارير
+    }
+  }
+
+  async function reviewCorrection(id: number, decision: 'APPROVE' | 'REJECT') {
+    setCorrMessage('');
+    try {
+      const response = await fetch(`/api/attendance/corrections/${id}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, note: reviewNotes[id] || '' }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setCorrMessage(data.error || 'تعذّرت مراجعة الطلب');
+        return;
+      }
+      setCorrMessage(decision === 'APPROVE' ? 'تم اعتماد الطلب وأُنشئ السجل المصحح' : 'تم رفض الطلب');
+      await fetchCorrections();
+      loadAttendanceData();
+    } catch {
+      setCorrMessage('تعذّرت مراجعة الطلب — حاول مجدداً');
+    }
+  }
 
   async function loadLatestDateWithAttendance() {
     try {
@@ -153,7 +199,6 @@ export default function ReportsPage() {
 
   useEffect(() => {
     if (selectedDate) {
-      // eslint-disable-next-line react-hooks/immutability
       loadAttendanceData();
     }
   }, [selectedDate]);
@@ -601,6 +646,11 @@ export default function ReportsPage() {
                           {getStatusIcon(record.status)}
                           {record.statusBadge.text}
                         </motion.span>
+                        {record.isCorrection && (
+                          <span className="block mt-1 text-[11px] font-semibold text-slate-600">
+                            تصحيح معتمد
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-sm text-slate-900">
@@ -630,6 +680,71 @@ export default function ReportsPage() {
               </motion.div>
             )}
           </div>
+        </motion.div>
+
+        {/* طلبات تصحيح الحضور — للمدير */}
+        <motion.div
+          variants={itemVariants}
+          initial="hidden"
+          animate="visible"
+          className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mt-6"
+        >
+          <h3 className="text-xl font-semibold text-slate-900 mb-1">طلبات تصحيح الحضور</h3>
+          <p className="text-xs text-slate-500 mb-4">
+            اعتماد الطلب ينشئ سجلاً موسوماً «تصحيح معتمد» دون تعديل أي سجل موجود، ويُشعَر الطرفان.
+          </p>
+          {corrMessage && <p className="text-sm text-slate-700 mb-3">{corrMessage}</p>}
+          {corrections.length === 0 ? (
+            <p className="text-sm text-slate-500">لا توجد طلبات تصحيح.</p>
+          ) : (
+            <ul className="space-y-3">
+              {corrections.map((c) => (
+                <li key={c.id} className="border border-slate-200 rounded-xl p-4 text-sm text-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800">{c.employee.name}</span>
+                    <span>
+                      {c.type === 'IN' ? 'دخول' : 'خروج'} —{' '}
+                      {new Date(c.requestedTime).toLocaleString('ar-EG', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
+                    </span>
+                    <span className="font-semibold">
+                      {c.status === 'PENDING' ? 'معلّق' : c.status === 'APPROVED' ? 'معتمد' : 'مرفوض'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-slate-500">سبب الطلب: {c.reason}</p>
+                  {c.note && <p className="mt-1 text-slate-500">ملاحظة المراجعة: {c.note}</p>}
+                  {c.reviewer && <p className="mt-1 text-slate-500">راجعه: {c.reviewer.name}</p>}
+                  {c.status === 'PENDING' && (
+                    <div className="flex flex-wrap items-center gap-2 mt-3">
+                      <input
+                        type="text"
+                        value={reviewNotes[c.id] || ''}
+                        onChange={(e) => setReviewNotes((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                        placeholder="ملاحظة (مطلوبة عند الرفض)"
+                        className="px-3 py-1.5 border border-slate-200 rounded-lg text-sm flex-1 min-w-[180px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => reviewCorrection(c.id, 'APPROVE')}
+                        className="px-4 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium"
+                      >
+                        اعتماد
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => reviewCorrection(c.id, 'REJECT')}
+                        className="px-4 py-1.5 bg-white border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-sm font-medium"
+                      >
+                        رفض
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </motion.div>
       </div>
     </div>

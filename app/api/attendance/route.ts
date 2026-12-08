@@ -124,6 +124,8 @@ export async function GET(request: NextRequest) {
         status,
         lateReason: record.lateReason ?? null,
         outWithoutIn,
+        isCorrection: record.correctionRequestId != null,
+        correctionRequestId: record.correctionRequestId ?? null,
         exempt,
         date: format(new Date(record.timestamp), 'yyyy-MM-dd', { locale: arEG }),
         time: formatClockTime(record.timestamp),

@@ -9,6 +9,20 @@ import { formatDurationMinutes } from '@/lib/format';
 import { LATE_REASON_OPTIONS, type LateReason } from '@/lib/late-reason';
 import type { Html5QrcodeScanner as Html5QrcodeScannerType } from "html5-qrcode";
 
+interface MyCorrection {
+  id: number;
+  date: string;
+  type: string;
+  requestedTime: string;
+  reason: string;
+  status: string;
+  note: string | null;
+}
+
+function localDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export default function EmployeeScanPage() {
   const [isScanning, setIsScanning] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -30,6 +44,14 @@ export default function EmployeeScanPage() {
   // تأكيد الانصراف المبكر: الخادم يطلب التأكيد أولاً ثم يقبله في المسح التالي
   const [earlyConfirmNeeded, setEarlyConfirmNeeded] = useState(false);
   const [pendingEarlyConfirm, setPendingEarlyConfirm] = useState(false);
+  // طلب تصحيح الحضور (خلال 3 أيام — يتحقق الخادم من كل القيود)
+  const [corrDate, setCorrDate] = useState(() => localDateKey(new Date()));
+  const [corrType, setCorrType] = useState<'IN' | 'OUT'>('IN');
+  const [corrTime, setCorrTime] = useState('09:00');
+  const [corrReason, setCorrReason] = useState('');
+  const [corrMessage, setCorrMessage] = useState('');
+  const [corrError, setCorrError] = useState('');
+  const [myCorrections, setMyCorrections] = useState<MyCorrection[]>([]);
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
   const router = useRouter();
@@ -190,6 +212,46 @@ export default function EmployeeScanPage() {
       }
     };
   }, [isScanning, result, cameraPermission, isMobile]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/attendance/corrections', { cache: 'no-store' });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.corrections)) setMyCorrections(data.corrections);
+      } catch {
+        // القائمة اختيارية — النموذج يعمل بدونها
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function submitCorrection(e: React.FormEvent) {
+    e.preventDefault();
+    setCorrMessage('');
+    setCorrError('');
+    try {
+      const res = await apiFetch('/api/attendance/corrections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: corrDate, type: corrType, time: corrTime, reason: corrReason }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCorrError(data.error || 'تعذّر إرسال طلب التصحيح');
+        return;
+      }
+      setCorrMessage('تم إرسال طلب التصحيح — بانتظار قرار المدير');
+      setCorrReason('');
+      if (data.correction) setMyCorrections((prev) => [data.correction, ...prev]);
+    } catch {
+      setCorrError('تعذّر إرسال طلب التصحيح — حاول مجدداً');
+    }
+  }
 
   function resetLateCard() {
     setLateAttendanceId(null);
@@ -538,6 +600,77 @@ export default function EmployeeScanPage() {
               </li>
             )}
           </ul>
+        </div>
+
+        {/* طلب تصحيح الحضور */}
+        <div className="mt-6 bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
+          <h3 className="text-lg font-bold text-slate-900 mb-1">طلب تصحيح الحضور</h3>
+          <p className="text-xs text-slate-500 mb-4">
+            خلال 3 أيام من تاريخه — يراجعه المدير ويصلك إشعار بقراره.
+          </p>
+          <form onSubmit={submitCorrection} className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="date"
+                required
+                value={corrDate}
+                max={localDateKey(new Date())}
+                onChange={(e) => setCorrDate(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                aria-label="التاريخ"
+              />
+              <select
+                value={corrType}
+                onChange={(e) => setCorrType(e.target.value as 'IN' | 'OUT')}
+                className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                aria-label="النوع"
+              >
+                <option value="IN">دخول</option>
+                <option value="OUT">خروج</option>
+              </select>
+              <input
+                type="time"
+                required
+                value={corrTime}
+                onChange={(e) => setCorrTime(e.target.value)}
+                className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
+                aria-label="الوقت"
+              />
+            </div>
+            <input
+              type="text"
+              required
+              value={corrReason}
+              onChange={(e) => setCorrReason(e.target.value)}
+              placeholder="سبب طلب التصحيح"
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm"
+            />
+            {corrMessage && <p className="text-sm text-green-700 font-semibold">{corrMessage}</p>}
+            {corrError && <p className="text-sm text-red-600">{corrError}</p>}
+            <button
+              type="submit"
+              className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl transition-colors"
+            >
+              إرسال طلب التصحيح
+            </button>
+          </form>
+          {myCorrections.length > 0 && (
+            <ul className="mt-4 space-y-2 text-sm text-slate-700">
+              {myCorrections.map((c) => (
+                <li key={c.id} className="bg-slate-50 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                  <span>
+                    {c.type === 'IN' ? 'دخول' : 'خروج'} — {localDateKey(new Date(c.requestedTime))}{' '}
+                    {new Date(c.requestedTime).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', hour12: false })}
+                    <span className="text-slate-500"> — {c.reason}</span>
+                    {c.note ? <span className="text-slate-500"> — {c.note}</span> : null}
+                  </span>
+                  <span className="font-semibold shrink-0">
+                    {c.status === 'PENDING' ? 'معلّق' : c.status === 'APPROVED' ? 'معتمد' : 'مرفوض'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </div>
