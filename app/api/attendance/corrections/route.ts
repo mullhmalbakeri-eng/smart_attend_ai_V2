@@ -9,6 +9,14 @@ import {
 import { computeDaySummary } from '@/lib/day-summary';
 import { getAttendanceSettings } from '@/lib/attendance-logic';
 import { formatArabicDateShort } from '@/lib/format';
+import {
+  evaluateCorrectionEligibility,
+  isCorrectionReasonCategory,
+} from '@/lib/correction-eligibility';
+import {
+  buildCorrectionEligibilityInput,
+  correctionRejectStatus,
+} from '@/lib/correction-policy';
 
 async function getSession(request: NextRequest) {
   const authToken = request.cookies.get('auth-token')?.value;
@@ -204,8 +212,14 @@ export async function POST(request: NextRequest) {
     if (typeof dateValue !== 'string' || !isValidDateKey(dateValue)) {
       return NextResponse.json({ error: 'تاريخ غير صحيح' }, { status: 400 });
     }
-    if (!reason || reason.length > 500) {
-      return NextResponse.json({ error: 'سبب التصحيح مطلوب (حتى 500 حرف)' }, { status: 400 });
+    if (!isCorrectionReasonCategory(body?.reasonCategory)) {
+      return NextResponse.json({ error: 'اختر سبب التصحيح من القائمة' }, { status: 400 });
+    }
+    if (reason.length < 10 || reason.length > 500) {
+      return NextResponse.json(
+        { error: 'اشرح سبب التصحيح في 10 أحرف على الأقل (حتى 500 حرف)' },
+        { status: 400 }
+      );
     }
 
     const dayStart = parseDateKey(dateValue);
@@ -233,22 +247,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'أدخل وقت الدخول أو وقت الخروج المطلوب تصحيحه على الأقل' }, { status: 400 });
     }
 
-    const now = new Date();
-    if ((inTime && inTime.getTime() > now.getTime()) || (outTime && outTime.getTime() > now.getTime())) {
-      const bad = inTime && inTime.getTime() > now.getTime() ? inTime : outTime;
-      return NextResponse.json(
-        { error: `لا يمكن طلب وقت في المستقبل: ${fmtHM(bad!)}` },
-        { status: 400 }
-      );
-    }
-
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const ageDays = Math.round((todayStart.getTime() - dayStart.getTime()) / 86400000);
-    if (ageDays < 0 || ageDays > 3) {
-      return NextResponse.json({ error: 'يمكن طلب التصحيح خلال 3 أيام من تاريخه فقط' }, { status: 400 });
-    }
-
     const dayEnd = new Date(dayStart);
     dayEnd.setDate(dayEnd.getDate() + 1);
     const dayRecords = await prisma.attendance.findMany({
@@ -263,51 +261,49 @@ export async function POST(request: NextRequest) {
     const existingIn = dayRecords.find((r) => r.type === 'IN')?.timestamp ?? null;
     const existingOut = [...dayRecords].reverse().find((r) => r.type === 'OUT')?.timestamp ?? null;
 
-    // التحقق من اليوم الناتج كاملاً: المطلوب فوق الموجود غير المستبدَل
-    const resultingIn = inTime ?? existingIn;
-    const resultingOut = outTime ?? existingOut;
-    if (resultingOut && !resultingIn) {
+    // الأهلية الموحدة (نفس الدالة عند الاعتماد): مهلة، مشكلة باليوم، تكرار، حد شهري، نوافذ، ترتيب
+    const policySettings = await getAttendanceSettings();
+    const eligibilityInput = await buildCorrectionEligibilityInput(session.id, dateValue, policySettings, {
+      inRequested: inTime,
+      outRequested: outTime,
+    });
+    const eligibility = evaluateCorrectionEligibility(eligibilityInput);
+    if (!eligibility.eligible) {
       return NextResponse.json(
-        { error: `لا يوجد دخول يوم ${formatArabicDateShort(dayStart)} — الخروج المطلوب ${fmtHM(resultingOut)} بلا دخول` },
-        { status: 400 }
+        { error: eligibility.message, reason: eligibility.reason },
+        { status: correctionRejectStatus(eligibility.reason) }
       );
     }
-    if (resultingIn && resultingOut && resultingOut.getTime() < resultingIn.getTime()) {
-      return NextResponse.json(
-        {
-          error: `الخروج ${fmtHM(resultingOut)} قبل الدخول ${fmtHM(resultingIn)} في اليوم نفسه — راجِع الوقتين`,
+
+    let correction;
+    try {
+      correction = await prisma.attendanceCorrectionRequest.create({
+        data: {
+          employeeId: session.id,
+          date: dayStart,
+          type: inTime && outTime ? 'BOTH' : inTime ? 'IN' : 'OUT',
+          requestedTime: inTime ?? outTime!,
+          inRequestedTime: inTime,
+          outRequestedTime: outTime,
+          originalInTime: existingIn,
+          originalOutTime: existingOut,
+          reason,
+          reasonCategory: body.reasonCategory,
         },
-        { status: 400 }
-      );
+        include: {
+          employee: { select: { id: true, name: true, email: true } },
+        },
+      });
+    } catch (error) {
+      // الفهرس الجزئي الفريد للمعلقة يلتقط أي سباق متزامن
+      if ((error as { code?: string })?.code === 'P2002') {
+        return NextResponse.json(
+          { error: 'يوجد طلب تصحيح معلّق لهذا اليوم — انتظر قرار المدير', reason: 'ALREADY_HAS_REQUEST' },
+          { status: 409 }
+        );
+      }
+      throw error;
     }
-
-    const pendingDuplicate = await prisma.attendanceCorrectionRequest.findFirst({
-      where: { employeeId: session.id, date: dayStart, status: 'PENDING' },
-      select: { id: true },
-    });
-    if (pendingDuplicate) {
-      return NextResponse.json(
-        { error: 'يوجد طلب تصحيح معلّق لهذا اليوم — انتظر قرار المدير' },
-        { status: 409 }
-      );
-    }
-
-    const correction = await prisma.attendanceCorrectionRequest.create({
-      data: {
-        employeeId: session.id,
-        date: dayStart,
-        type: inTime && outTime ? 'BOTH' : inTime ? 'IN' : 'OUT',
-        requestedTime: inTime ?? outTime!,
-        inRequestedTime: inTime,
-        outRequestedTime: outTime,
-        originalInTime: existingIn,
-        originalOutTime: existingOut,
-        reason,
-      },
-      include: {
-        employee: { select: { id: true, name: true, email: true } },
-      },
-    });
 
     // إشعار لكل مدير عند إرسال الطلب (يُعلَّم مقروءاً عند القرار)
     const admins = await prisma.employee.findMany({

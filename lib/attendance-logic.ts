@@ -13,6 +13,10 @@ export interface AttendanceSettings {
   checkOutClosesMinutesAfter?: number;
   /** السماح بالانصراف المبكر مع تأكيد صريح من الموظف — افتراضي true */
   allowEarlyLeave?: boolean;
+  /** حد طلبات التصحيح شهرياً — افتراضي 3 */
+  correctionMonthlyLimit?: number;
+  /** مهلة تقديم طلب التصحيح بالأيام — افتراضي 3 */
+  correctionDeadlineDays?: number;
 }
 
 export type AttendanceStatus = 'ON_TIME' | 'LATE' | 'EARLY_LEAVE';
@@ -25,6 +29,8 @@ const DEFAULT_SETTINGS: AttendanceSettings = {
   checkInOpensMinutesBefore: 60,
   checkOutClosesMinutesAfter: 240,
   allowEarlyLeave: true,
+  correctionMonthlyLimit: 3,
+  correctionDeadlineDays: 3,
 };
 
 function parseTime(value: string | null | undefined, fallback: [number, number]): [number, number] {
@@ -48,6 +54,10 @@ export async function getAttendanceSettings(): Promise<AttendanceSettings> {
     checkOutClosesMinutesAfter:
       settings.checkOutClosesMinutesAfter ?? DEFAULT_SETTINGS.checkOutClosesMinutesAfter,
     allowEarlyLeave: settings.allowEarlyLeave ?? DEFAULT_SETTINGS.allowEarlyLeave,
+    correctionMonthlyLimit:
+      settings.correctionMonthlyLimit ?? DEFAULT_SETTINGS.correctionMonthlyLimit,
+    correctionDeadlineDays:
+      settings.correctionDeadlineDays ?? DEFAULT_SETTINGS.correctionDeadlineDays,
   };
 }
 

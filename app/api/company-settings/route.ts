@@ -111,7 +111,21 @@ export async function POST(request: NextRequest) {
       checkInOpensMinutesBefore?: number;
       checkOutClosesMinutesAfter?: number;
       allowEarlyLeave?: boolean;
+      correctionMonthlyLimit?: number;
+      correctionDeadlineDays?: number;
     } = {};
+    for (const field of ['correctionMonthlyLimit', 'correctionDeadlineDays'] as const) {
+      if (data[field] !== undefined) {
+        const value = Number(data[field]);
+        if (!Number.isInteger(value) || value < 0 || value > 366) {
+          return NextResponse.json(
+            { error: 'قيم سياسة التصحيح غير صحيحة: يجب أن تكون أعداداً صحيحة غير سالبة' },
+            { status: 400 }
+          );
+        }
+        scanWindowFields[field] = value;
+      }
+    }
     for (const field of ['checkInOpensMinutesBefore', 'checkOutClosesMinutesAfter'] as const) {
       if (data[field] !== undefined) {
         const value = Number(data[field]);

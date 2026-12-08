@@ -72,6 +72,7 @@ model AttendanceCorrectionRequest {
   type                   String
   requestedTime          DateTime
   reason                 String
+  reasonCategory         String?
   status                 String    @default("PENDING") // PENDING | APPROVED | REJECTED
   note                   String?
   reviewedById           Int?
@@ -121,6 +122,9 @@ model CompanySettings {
   checkInOpensMinutesBefore Int @default(60)
   checkOutClosesMinutesAfter Int @default(240)
   allowEarlyLeave             Boolean @default(true)
+  // سياسة تصحيح الحضور: حد طلبات شهري ومهلة تقديم بالأيام
+  correctionMonthlyLimit      Int     @default(3)
+  correctionDeadlineDays      Int     @default(3)
   qrRefreshInterval  Int      @default(30)
   // قائمة IP/شبكات مسموحة (CSV) لتوليد رموز QR بتوكن الشاشة — فارغة يعني الكل مسموح
   screenAllowedIps   String?

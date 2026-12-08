@@ -4,6 +4,11 @@ import { verifySession } from '@/lib/auth';
 import { computeAttendanceStatus, getAttendanceSettings } from '@/lib/attendance-logic';
 import { formatDateKey, parseDateKey } from '@/lib/nabd/exceptional-day';
 import { formatArabicDateShort } from '@/lib/format';
+import { evaluateCorrectionEligibility } from '@/lib/correction-eligibility';
+import {
+  buildCorrectionEligibilityInput,
+  correctionRejectStatus,
+} from '@/lib/correction-policy';
 
 /** ساعة:دقيقة (24 ساعة) لرسائل الإشعارات والبطاقات */
 function fmtHM(d: Date): string {
@@ -63,36 +68,25 @@ export async function POST(
 
     const settings = await getAttendanceSettings();
 
-    // إعادة تحقق من اليوم الناتج كاملاً وقت القرار (قد تكون تغيرت السجلات منذ التقديم)
+    // إعادة تحقق بالأهلية الموحدة وقت الاعتماد (قد تكون تغيرت السجلات منذ التقديم)
     const reqIn = correction.inRequestedTime ?? (correction.type === 'IN' ? correction.requestedTime : null);
     const reqOut = correction.outRequestedTime ?? (correction.type === 'OUT' ? correction.requestedTime : null);
-    const dayStart0 = parseDateKey(formatDateKey(correction.requestedTime));
+    const dateKey = formatDateKey(correction.requestedTime);
+    const dayStart0 = parseDateKey(dateKey);
     const dayEnd0 = new Date(dayStart0);
     dayEnd0.setDate(dayEnd0.getDate() + 1);
-    const currentDayRecords = await prisma.attendance.findMany({
-      where: {
-        employeeId: correction.employeeId,
-        timestamp: { gte: dayStart0, lt: dayEnd0 },
-        supersededByCorrectionRequestId: null,
-      },
-      select: { type: true, timestamp: true },
-      orderBy: { timestamp: 'asc' },
-    });
-    const curIn = currentDayRecords.find((r) => r.type === 'IN')?.timestamp ?? null;
-    const curOut = [...currentDayRecords].reverse().find((r) => r.type === 'OUT')?.timestamp ?? null;
-    const resultingIn = reqIn ?? curIn;
-    const resultingOut = reqOut ?? curOut;
     if (decision === 'APPROVE') {
-      if (resultingOut && !resultingIn) {
+      const eligibilityInput = await buildCorrectionEligibilityInput(
+        correction.employeeId,
+        dateKey,
+        settings,
+        { inRequested: reqIn, outRequested: reqOut, excludeRequestId: correction.id }
+      );
+      const eligibility = evaluateCorrectionEligibility(eligibilityInput);
+      if (!eligibility.eligible) {
         return NextResponse.json(
-          { error: `لا يوجد دخول يوم ${formatArabicDateShort(correction.requestedTime)} — الخروج المطلوب ${fmtHM(resultingOut)} بلا دخول` },
-          { status: 400 }
-        );
-      }
-      if (resultingIn && resultingOut && resultingOut.getTime() < resultingIn.getTime()) {
-        return NextResponse.json(
-          { error: `الخروج ${fmtHM(resultingOut)} قبل الدخول ${fmtHM(resultingIn)} في اليوم نفسه — راجِع الوقتين` },
-          { status: 400 }
+          { error: eligibility.message, reason: eligibility.reason },
+          { status: correctionRejectStatus(eligibility.reason) }
         );
       }
     }
