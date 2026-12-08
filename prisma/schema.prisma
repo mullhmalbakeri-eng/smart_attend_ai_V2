@@ -52,12 +52,14 @@ model Attendance {
   employeeId Int
   employee   Employee   @relation(fields: [employeeId], references: [id])
   // سجل أُنشئ باعتماد طلب تصحيح — يُستبعد من خطوط أساس نبض عند الجلب
-  correctionRequestId Int? @unique
+  correctionRequestId Int?
   correctionRequest   AttendanceCorrectionRequest? @relation("CorrectionAttendance", fields: [correctionRequestId], references: [id])
   // سجل أصلي استُبدل بتصحيح معتمد لنفس اليوم والنوع — محفوظ بوسمه ولا يُعدّ في العدّادات
   supersededByCorrectionRequestId Int?
   supersededByCorrection AttendanceCorrectionRequest? @relation("CorrectionSuperseded", fields: [supersededByCorrectionRequestId], references: [id])
   decidedByCorrectionRequest AttendanceCorrectionRequest? @relation("CorrectionDecidedAttendance")
+  decidedInByCorrectionRequest AttendanceCorrectionRequest? @relation("CorrectionDecidedIn")
+  decidedOutByCorrectionRequest AttendanceCorrectionRequest? @relation("CorrectionDecidedOut")
 }
 
 // طلب تصحيح حضور: الموظف يطلب خلال 3 أيام، والمدير يوافق/يرفض بملاحظة.
@@ -77,6 +79,16 @@ model AttendanceCorrectionRequest {
   reviewedAt             DateTime?
   decidedAttendanceId    Int?      @unique
   decidedAttendance      Attendance? @relation("CorrectionDecidedAttendance", fields: [decidedAttendanceId], references: [id])
+  // طلب اليوم الواحد: وقتا الدخول والخروج المطلوبان (اختياريان، واحد على الأقل)
+  inRequestedTime        DateTime?
+  outRequestedTime       DateTime?
+  decidedInAttendanceId  Int?      @unique
+  decidedInAttendance    Attendance? @relation("CorrectionDecidedIn", fields: [decidedInAttendanceId], references: [id])
+  decidedOutAttendanceId Int?      @unique
+  decidedOutAttendance   Attendance? @relation("CorrectionDecidedOut", fields: [decidedOutAttendanceId], references: [id])
+  // لقطة الأوقات الأصلية عند التقديم (تُعرض دائماً حتى بعد القرار)
+  originalInTime         DateTime?
+  originalOutTime        DateTime?
   attendances            Attendance[] @relation("CorrectionAttendance")
   supersededAttendances  Attendance[] @relation("CorrectionSuperseded")
   createdAt              DateTime  @default(now())

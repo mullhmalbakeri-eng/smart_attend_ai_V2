@@ -3,7 +3,12 @@ import { prisma } from '@/lib/prisma';
 import { verifySession } from '@/lib/auth';
 import { computeAttendanceStatus, getAttendanceSettings } from '@/lib/attendance-logic';
 import { formatDateKey, parseDateKey } from '@/lib/nabd/exceptional-day';
-import { formatArabicDateShort, formatClockTime } from '@/lib/format';
+import { formatArabicDateShort } from '@/lib/format';
+
+/** ساعة:دقيقة (24 ساعة) لرسائل الإشعارات والبطاقات */
+function fmtHM(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
 // POST /api/attendance/corrections/[id]/review  { decision: "APPROVE"|"REJECT", note? }
 // للمدير فقط، ولا يوافق أحد على طلبه هو. عند الاعتماد يُنشأ سجل جديد موسوم
@@ -57,6 +62,41 @@ export async function POST(
     }
 
     const settings = await getAttendanceSettings();
+
+    // إعادة تحقق من اليوم الناتج كاملاً وقت القرار (قد تكون تغيرت السجلات منذ التقديم)
+    const reqIn = correction.inRequestedTime ?? (correction.type === 'IN' ? correction.requestedTime : null);
+    const reqOut = correction.outRequestedTime ?? (correction.type === 'OUT' ? correction.requestedTime : null);
+    const dayStart0 = parseDateKey(formatDateKey(correction.requestedTime));
+    const dayEnd0 = new Date(dayStart0);
+    dayEnd0.setDate(dayEnd0.getDate() + 1);
+    const currentDayRecords = await prisma.attendance.findMany({
+      where: {
+        employeeId: correction.employeeId,
+        timestamp: { gte: dayStart0, lt: dayEnd0 },
+        supersededByCorrectionRequestId: null,
+      },
+      select: { type: true, timestamp: true },
+      orderBy: { timestamp: 'asc' },
+    });
+    const curIn = currentDayRecords.find((r) => r.type === 'IN')?.timestamp ?? null;
+    const curOut = [...currentDayRecords].reverse().find((r) => r.type === 'OUT')?.timestamp ?? null;
+    const resultingIn = reqIn ?? curIn;
+    const resultingOut = reqOut ?? curOut;
+    if (decision === 'APPROVE') {
+      if (resultingOut && !resultingIn) {
+        return NextResponse.json(
+          { error: `لا يوجد دخول يوم ${formatArabicDateShort(correction.requestedTime)} — الخروج المطلوب ${fmtHM(resultingOut)} بلا دخول` },
+          { status: 400 }
+        );
+      }
+      if (resultingIn && resultingOut && resultingOut.getTime() < resultingIn.getTime()) {
+        return NextResponse.json(
+          { error: `الخروج ${fmtHM(resultingOut)} قبل الدخول ${fmtHM(resultingIn)} في اليوم نفسه — راجِع الوقتين` },
+          { status: 400 }
+        );
+      }
+    }
+
     const decided = await prisma.$transaction(async (tx) => {
       if (decision === 'REJECT') {
         return tx.attendanceCorrectionRequest.update({
@@ -73,39 +113,40 @@ export async function POST(
           },
         });
       }
-      const status = computeAttendanceStatus(correction.type, correction.requestedTime, settings);
-      const created = await tx.attendance.create({
-        data: {
-          employeeId: correction.employeeId,
-          date: correction.requestedTime,
-          timestamp: correction.requestedTime,
-          type: correction.type,
-          status,
-          correctionRequestId: correction.id,
-        },
-        select: { id: true },
-      });
-      // الوقت المصحح وحده يُعتمد في العدادات: كل سجل قائم لنفس اليوم والنوع
-      // يُوسم "استُبدل بتصحيح" ويبقى محفوظاً كما هو
-      const dayStart = parseDateKey(formatDateKey(correction.requestedTime));
-      const dayEnd = new Date(dayStart);
-      dayEnd.setDate(dayEnd.getDate() + 1);
-      const existing = await tx.attendance.findMany({
-        where: {
-          employeeId: correction.employeeId,
-          type: correction.type,
-          timestamp: { gte: dayStart, lt: dayEnd },
-          supersededByCorrectionRequestId: null,
-          id: { not: created.id },
-        },
-        select: { id: true },
-      });
-      if (existing.length > 0) {
-        await tx.attendance.updateMany({
-          where: { id: { in: existing.map((e) => e.id) } },
-          data: { supersededByCorrectionRequestId: correction.id },
+      // إنشاء سجل لكل نوع مطلوب واستبدال القائم لنفس اليوم والنوع (محفوظ بوسمه)
+      const createCorrected = async (type: 'IN' | 'OUT', at: Date) => {
+        const status = computeAttendanceStatus(type, at, settings);
+        const created = await tx.attendance.create({
+          data: {
+            employeeId: correction.employeeId,
+            date: at,
+            timestamp: at,
+            type,
+            status,
+            correctionRequestId: correction.id,
+          },
+          select: { id: true },
         });
-      }
+        const existing = await tx.attendance.findMany({
+          where: {
+            employeeId: correction.employeeId,
+            type,
+            timestamp: { gte: dayStart0, lt: dayEnd0 },
+            supersededByCorrectionRequestId: null,
+            id: { not: created.id },
+          },
+          select: { id: true },
+        });
+        if (existing.length > 0) {
+          await tx.attendance.updateMany({
+            where: { id: { in: existing.map((e) => e.id) } },
+            data: { supersededByCorrectionRequestId: correction.id },
+          });
+        }
+        return created.id;
+      };
+      const inId = reqIn ? await createCorrected('IN', reqIn) : null;
+      const outId = reqOut ? await createCorrected('OUT', reqOut) : null;
       return tx.attendanceCorrectionRequest.update({
         where: { id },
         data: {
@@ -113,7 +154,9 @@ export async function POST(
           note: note || null,
           reviewedById: session.id,
           reviewedAt: new Date(),
-          decidedAttendanceId: created.id,
+          decidedAttendanceId: inId ?? outId,
+          decidedInAttendanceId: inId,
+          decidedOutAttendanceId: outId,
         },
         include: {
           employee: { select: { id: true, name: true, email: true } },
@@ -128,13 +171,13 @@ export async function POST(
       data: { read: true },
     });
     const decisionAr = decision === 'APPROVE' ? 'تم اعتماد' : 'تم رفض';
-    const typeAr = correction.type === 'IN' ? 'دخول' : 'خروج';
+    const typeAr = reqIn && reqOut ? 'دخول وخروج' : reqIn ? 'دخول' : 'خروج';
     const noteSuffix = note ? ` — ${note}` : '';
     await prisma.notification.create({
       data: {
         userId: correction.employeeId,
         type: 'ATTENDANCE_CORRECTION_REVIEWED',
-        message: `${decisionAr} طلب تصحيح الحضور (${typeAr} يوم ${formatArabicDateShort(correction.requestedTime)} الساعة ${formatClockTime(correction.requestedTime)})${noteSuffix}`,
+        message: `${decisionAr} طلب تصحيح الحضور (${typeAr} يوم ${formatArabicDateShort(correction.requestedTime)}${reqIn ? ` دخول ${fmtHM(reqIn)}` : ''}${reqOut ? ` خروج ${fmtHM(reqOut)}` : ''})${noteSuffix}`,
         link: '/dashboard/scan',
         correctionRequestId: correction.id,
       },
