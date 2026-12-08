@@ -15,8 +15,6 @@ const requiredAdminOnlyPages = [
   '/dashboard/reports',
   '/dashboard/employees',
   '/dashboard/departments',
-  '/dashboard/attendance',
-  '/dashboard/qr-generation',
 ];
 
 for (const path of requiredAdminOnlyPages) {

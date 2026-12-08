@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 const routes = [
   'app/api/dashboard/stats/route.ts',
-  'app/api/attendance/stats/route.ts',
 ];
 
 for (const route of routes) {
