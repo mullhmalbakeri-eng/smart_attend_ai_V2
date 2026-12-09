@@ -45,3 +45,6 @@ test('timestamp tie uses numeric id; invalid timestamps fall back safely', () =>
   // timestamp invalid = epoch 0، id numeric tiebreaker، then valid later timestamp
   assert.deepEqual(selectAttendanceRecordsForDisplay(records).map((r) => r.id), [2, 9, 1]);
 });
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);
