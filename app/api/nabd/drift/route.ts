@@ -4,6 +4,11 @@ import { verifySession } from '@/lib/auth';
 import { buildArrivalsFromRows, type PersonalRhythmInput } from '@/lib/nabd/personal-rhythm';
 import { evaluateDrift, type DriftInput } from '@/lib/nabd/drift';
 import { formatDateKey, isValidDateKey, parseDateKey } from '@/lib/nabd/exceptional-day';
+import {
+  activeIdsExcludingLeave,
+  approvedLeaveIdsOnDate,
+  attendanceRowsExcludingLeaveDay,
+} from '../leave-filter';
 
 // نبض — الطبقة الثالثة: ملاحظة التغيّر الهادئ (للأدمن فقط — middleware يمنع /api/nabd
 // لغير الأدمن، وهذا الفحص دفاع إضافي بنفس أسلوب بقية مسارات nabd).
@@ -115,9 +120,13 @@ export async function GET(request: NextRequest) {
       (row) => !correctedKeys.has(`${row.employeeId}|${formatDateKey(row.timestamp)}`)
     );
 
+    // استبعاد اليوم المُقيَّم للموظفين المجازين إجازة معتمدة — لا يُقيَّم الموظف في يوم إجازته
+    const onLeaveToday = approvedLeaveIdsOnDate(date, approvedLeaves);
+    const visibleBaselineRows = attendanceRowsExcludingLeaveDay(baselineRows, date, onLeaveToday);
+
     // أول IN فقط لكل موظف في كل يوم
     const arrivals: PersonalRhythmInput['arrivals'] = buildArrivalsFromRows(
-      baselineRows.map((row) => ({
+      visibleBaselineRows.map((row) => ({
         employeeId: row.employeeId,
         dateKey: formatDateKey(row.timestamp),
         type: 'IN',
@@ -150,7 +159,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const activeEmployeeIds = employees.map((e) => e.id);
+    const activeEmployeeIds = activeIdsExcludingLeave(employees.map((e) => e.id), onLeaveToday);
     const nameById = new Map(employees.map((e) => [e.id, e.name]));
 
     const input: DriftInput = {
