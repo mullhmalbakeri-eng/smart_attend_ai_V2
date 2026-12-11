@@ -31,8 +31,9 @@ export async function GET(request: NextRequest) {
         where: { employees: { some: {} } },
       }),
       prisma.attendance.findMany({
-        where: { timestamp: { gte: today } },
-        orderBy: { timestamp: 'desc' },
+        // المستبدل يُستبعد في الخادم قبل take — لا يترك فراغات في آخر السجلات
+        where: { timestamp: { gte: today }, supersededByCorrectionRequestId: null },
+        orderBy: [{ employee: { name: 'asc' } }, { timestamp: 'asc' }],
         take: 10,
         include: {
           employee: {
@@ -60,8 +61,11 @@ export async function GET(request: NextRequest) {
         userName: r.employee?.name || 'غير معروف',
         department: r.employee?.department?.name || '',
         time: formatClockTime(r.timestamp),
+        timestamp: r.timestamp,
         type: r.type,
         status: r.status,
+        isSuperseded: false,
+        isCorrection: r.correctionRequestId != null,
         lateReason: isAdminSession ? (r.lateReason ?? null) : null,
       })),
     });
