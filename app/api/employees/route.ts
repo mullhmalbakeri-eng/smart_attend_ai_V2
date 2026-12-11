@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { passwordPolicyError } from '@/lib/password';
 import bcrypt from 'bcryptjs';
+import { apiServerError } from '@/lib/api-error';
 
 // لا يُرجَع حقل password أبداً
 const employeeSelect = {
@@ -65,9 +66,11 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(employee, { status: 201 });
   } catch (error: unknown) {
-    const err = error as Error;
-    console.error('POST /api/employees error:', err);
-    return NextResponse.json({ error: err.message }, { status: 400 });
+    // تفاصيل Prisma تُسجَّل هنا فقط؛ والرد عربي عام بلا تفاصيل داخلية
+    return apiServerError('POST /api/employees error:', error, {
+      message: 'تعذّر إضافة الموظف، يرجى المحاولة لاحقاً',
+      status: 400,
+    });
   }
 }
 
@@ -116,8 +119,9 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json(employee, { status: 200 });
   } catch (error: unknown) {
-    const err = error as Error;
-    console.error('PATCH /api/employees error:', err);
-    return NextResponse.json({ error: err.message }, { status: 400 });
+    return apiServerError('PATCH /api/employees error:', error, {
+      message: 'تعذّر تعديل الموظف، يرجى المحاولة لاحقاً',
+      status: 400,
+    });
   }
 }

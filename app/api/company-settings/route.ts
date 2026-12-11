@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { apiServerError } from "@/lib/api-error";
 import { verifySession } from "@/lib/auth";
 import { findActiveScreenToken, validateAllowedIpList } from "@/lib/screen-token-db";
 import {
@@ -248,21 +249,14 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    console.error('Failed to save company settings:', error);
-    console.error('Error details:', error instanceof Error ? error.message : 'Unknown error');
-    return NextResponse.json(
-      { 
-        error: 'Failed to save settings',
-        details: error instanceof Error ? error.message : 'Unknown error'
+    // رسالة Prisma والمسارات تُسجَّل على الخادم فقط؛ العميل يرى رسالة عامة
+    return apiServerError('Failed to save company settings:', error, {
+      message: 'تعذّر حفظ الإعدادات، يرجى المحاولة لاحقاً',
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       },
-      { 
-        status: 500,
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-        }
-      }
-    );
+    });
   }
 }

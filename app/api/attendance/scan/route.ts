@@ -7,6 +7,7 @@ import { verifyQRTokenWithReason, type QRRejectReason } from "@/lib/qr-engine";
 import { getAttendanceSettings, computeAttendanceStatus } from "@/lib/attendance-logic";
 import { runNabdForDate, formatDateKey, isWeekend } from "@/lib/nabd/exceptional-day";
 import { decideScanWindow, parseHHMMToMinutes } from "@/lib/day-summary";
+import { apiServerError } from "@/lib/api-error";
 
 export async function POST(request: NextRequest) {
   try {
@@ -218,10 +219,7 @@ export async function POST(request: NextRequest) {
     });
 
   } catch (error) {
-    console.error("QR Scanner Error:", error);
-    return NextResponse.json({
-      error: "خطأ في الخادم",
-      details: error instanceof Error ? error.message : 'Unknown error'
-    }, { status: 500 });
+    // التفاصيل الكاملة تُسجَّل هنا على الخادم فقط — لا تُعاد للعميل
+    return apiServerError("QR Scanner Error:", error, { message: "خطأ في الخادم، يرجى المحاولة لاحقاً" });
   }
 }

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { signSession } from '@/lib/auth';
 import { failedLoginState, isLoginLocked, lockRemainingMinutes } from '@/lib/login-lockout';
+import { apiServerError } from '@/lib/api-error';
 
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || 'http://localhost:3000';
 
@@ -34,20 +35,17 @@ export async function POST(request: NextRequest) {
     } catch (dbError) {
       const message = dbError instanceof Error ? dbError.message : String(dbError);
       const code = (dbError as { code?: string }).code;
-      console.error("PRISMA DATABASE ERROR:", dbError);
       console.error("Error code:", code);
       console.error("Error message:", message);
-      return NextResponse.json(
-        { error: "خطأ في الاتصال بقاعدة البيانات", details: message }, 
-        { 
-          status: 500,
-          headers: {
-            'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
-            'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-          }
-        }
-      );
+      // التفاصيل أعلاه للخادم فقط — الرد لا يحمل أي رسالة داخلية
+      return apiServerError("PRISMA DATABASE ERROR:", dbError, {
+        message: "خطأ في الاتصال بقاعدة البيانات",
+        headers: {
+          'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        },
+      });
     }
 
     if (!user) {
