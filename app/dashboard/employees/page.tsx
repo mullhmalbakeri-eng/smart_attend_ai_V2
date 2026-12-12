@@ -5,16 +5,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Search, 
   Users, 
-  QrCode, 
   X, 
   UserPlus,
-  Activity,
-  CheckCircle,
   AlertCircle,
   Loader2
 } from 'lucide-react';
 import { apiFetch } from '@/lib/fetcher';
 import { formatArabicDateShort } from '@/lib/format';
+import { MIN_PASSWORD_LENGTH } from '@/lib/password';
 
 interface Employee {
   id: number;
@@ -40,6 +38,7 @@ interface FormData {
   name: string;
   email: string;
   departmentId: string;
+  password: string;
 }
 
 export default function EmployeeDirectory() {
@@ -49,14 +48,13 @@ export default function EmployeeDirectory() {
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [activeNow, setActiveNow] = useState(0);
-  const [systemStatus, setSystemStatus] = useState<'healthy' | 'warning' | 'error'>('healthy');
 
   // Form state
   const [formData, setFormData] = useState<FormData>({
     name: '',
     email: '',
-    departmentId: ''
+    departmentId: '',
+    password: ''
   });
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
@@ -84,27 +82,10 @@ export default function EmployeeDirectory() {
     }
   };
 
-  const simulateActiveUsers = () => {
-    const interval = setInterval(() => {
-      setActiveNow(Math.floor(Math.random() * 5) + 3);
-    }, 5000);
-    return () => clearInterval(interval);
-  };
-
-  const checkSystemHealth = () => {
-    const interval = setInterval(() => {
-      const statuses: Array<'healthy' | 'warning' | 'error'> = ['healthy', 'healthy', 'healthy', 'warning'];
-      setSystemStatus(statuses[Math.floor(Math.random() * statuses.length)]);
-    }, 10000);
-    return () => clearInterval(interval);
-  };
-
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- جلب خارجي عند التحميل (fetchEmployees يضبط حالة التحميل)
     fetchEmployees();
     fetchDepartments();
-    simulateActiveUsers();
-    checkSystemHealth();
   }, []);
 
   const filteredEmployees = useMemo(
@@ -123,8 +104,12 @@ export default function EmployeeDirectory() {
   };
 
   const handleSubmit = async () => {
-    if (!formData.name || !formData.email || !formData.departmentId) {
+    if (!formData.name || !formData.email || !formData.departmentId || !formData.password) {
       alert('جميع الحقول مطلوبة');
+      return;
+    }
+    if (formData.password.length < MIN_PASSWORD_LENGTH) {
+      alert(`كلمة المرور يجب أن تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل`);
       return;
     }
 
@@ -149,7 +134,7 @@ export default function EmployeeDirectory() {
       setEmployees([...employees, newEmployee]);
       
       // Reset form
-      setFormData({ name: '', email: '', departmentId: '' });
+      setFormData({ name: '', email: '', departmentId: '', password: '' });
       setShowAddModal(false);
       
       alert('تم إضافة الموظف بنجاح');
@@ -180,17 +165,7 @@ export default function EmployeeDirectory() {
                 <Users className="h-4 w-4 text-blue-400" />
                 <span className="text-sm font-medium text-slate-50">Total: {filteredEmployees.length}</span>
               </div>
-              <div className="flex items-center space-x-2 space-x-reverse bg-white/5 backdrop-blur-lg px-4 py-2 rounded-lg border border-slate-800">
-                <Activity className="h-4 w-4 text-emerald-400" />
-                <span className="text-sm font-medium text-slate-50">Active: {activeNow}</span>
-              </div>
-              <div className="flex items-center space-x-2 space-x-reverse bg-white/5 backdrop-blur-lg px-4 py-2 rounded-lg border border-slate-800">
-                <CheckCircle className={`h-4 w-4 ${
-                  systemStatus === 'healthy' ? 'text-emerald-400' :
-                  systemStatus === 'warning' ? 'text-yellow-400' : 'text-red-400'
-                }`} />
-                <span className="text-sm font-medium text-slate-50 capitalize">{systemStatus}</span>
-              </div>
+              {/* لا أرقام وهمية: Total هو عدد السجلات الحقيقي المعروض */}
             </div>
           </div>
         </div>
@@ -288,16 +263,7 @@ export default function EmployeeDirectory() {
                     </div>
                   </div>
 
-                  {/* Action Buttons */}
-                  <div className="flex space-x-2 space-x-reverse">
-                    <button className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-3 rounded-lg flex items-center justify-center space-x-1 space-x-reverse text-sm transition-colors">
-                      <QrCode className="h-3 w-3" />
-                      <span>QR</span>
-                    </button>
-                    <button className="flex-1 bg-slate-800 hover:bg-slate-700 text-white font-medium py-2 px-3 rounded-lg text-sm transition-colors">
-                      تعديل
-                    </button>
-                  </div>
+                  {/* لا أزرار بلا وظيفة — التعديل والإدارة عبر /dashboard/users */}
                 </motion.div>
               ))}
             </AnimatePresence>
@@ -363,6 +329,21 @@ export default function EmployeeDirectory() {
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="w-full px-4 py-3 bg-white/5 backdrop-blur-lg border border-slate-800 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-50 placeholder-slate-400"
                     placeholder="email@etihad.com"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-300 mb-2">
+                    كلمة المرور
+                  </label>
+                  <input
+                    type="password"
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    className="w-full px-4 py-3 bg-white/5 backdrop-blur-lg border border-slate-800 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-50 placeholder-slate-400"
+                    placeholder={`${MIN_PASSWORD_LENGTH} أحرف على الأقل`}
+                    minLength={MIN_PASSWORD_LENGTH}
+                    autoComplete="new-password"
                   />
                 </div>
 

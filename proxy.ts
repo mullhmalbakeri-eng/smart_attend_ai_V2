@@ -12,8 +12,6 @@ const ADMIN_ONLY_DASHBOARD_PATHS = [
   '/dashboard/reports',
   '/dashboard/employees',
   '/dashboard/departments',
-  '/dashboard/attendance',
-  '/dashboard/qr-generation',
 ];
 
 const PUBLIC_API_PATHS = new Set([

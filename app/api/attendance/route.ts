@@ -145,7 +145,8 @@ export async function GET(request: NextRequest) {
 
     const summary = {
       ...currentSummary,
-      total: records.length,
+      // السجلات المستبدلة بتصحيح معتمد لا تُحسب في أي عدّاد — total القابلة للعرض غير المستبدلة فقط
+      total: records.filter((record) => !record.isSuperseded).length,
       totalEmployees,
       previousDate: previousSummary.date,
       previous: previousSummary,

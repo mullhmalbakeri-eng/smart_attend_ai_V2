@@ -9,7 +9,24 @@ import NabdRhythmCard from "./components/NabdRhythmCard";
 import NabdDriftCard from "./components/NabdDriftCard";
 import { formatClockTime, formatNumber } from "@/lib/format";
 
-const fetcher = (url: string) => fetch(url).then(res => res.json());
+async function fetcher(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    let message = `Request failed: ${response.status}`;
+    try {
+      const data = await response.json();
+      if (typeof data?.error === 'string') message = data.error;
+    } catch {
+      // لا يُخفى فشل HTTP خلف JSON فارغ
+    }
+    throw new Error(message);
+  }
+  const data = await response.json();
+  if (data && typeof data === 'object' && typeof data.error === 'string') {
+    throw new Error(data.error);
+  }
+  return data;
+}
 
 export default function Dashboard() {
   const router = useRouter();
@@ -57,6 +74,10 @@ export default function Dashboard() {
     await mutate();
     setLastRefresh(new Date());
   };
+
+  const canShowStats = !isLoading && !swrError && !!stats;
+  const formatStat = (value: unknown) =>
+    canShowStats && typeof value === 'number' && Number.isFinite(value) ? formatNumber(value) : '—';
 
   if (!isMounted) {
     return (
@@ -106,7 +127,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">إجمالي الموظفين</p>
               <p className="text-3xl font-bold text-slate-900">
-                {formatNumber(stats?.totalEmployees || 0)}
+                {formatStat(stats?.totalEmployees)}
               </p>
             </div>
             <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center">
@@ -120,7 +141,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">الحضور اليوم</p>
               <p className="text-3xl font-bold text-green-600">
-                {formatNumber(stats?.presentToday || 0)}
+                {formatStat(stats?.presentToday)}
               </p>
             </div>
             <div className="w-12 h-12 bg-green-50 rounded-lg flex items-center justify-center">
@@ -134,7 +155,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">الغياب اليوم</p>
               <p className="text-3xl font-bold text-red-600">
-                {formatNumber(stats?.absentToday || 0)}
+                {formatStat(stats?.absentToday)}
               </p>
             </div>
             <div className="w-12 h-12 bg-red-50 rounded-lg flex items-center justify-center">
@@ -148,7 +169,7 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">لم يسجّل انصرافه</p>
               <p className="text-3xl font-bold text-amber-600">
-                {formatNumber(stats?.missingCheckout || 0)}
+                {formatStat(stats?.missingCheckout)}
               </p>
             </div>
             <div className="w-12 h-12 bg-amber-50 rounded-lg flex items-center justify-center">
@@ -162,7 +183,9 @@ export default function Dashboard() {
             <div>
               <p className="text-sm font-medium text-slate-600 mb-1">معدل الحضور</p>
               <p className="text-3xl font-bold text-slate-900">
-                {formatNumber(stats?.attendanceToday || 0)}%
+                {canShowStats && typeof stats?.attendanceToday === 'number'
+                    ? `${formatNumber(stats.attendanceToday)}%`
+                    : '—'}
               </p>
             </div>
             <div className="w-12 h-12 bg-amber-50 rounded-lg flex items-center justify-center">
