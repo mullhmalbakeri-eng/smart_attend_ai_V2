@@ -344,10 +344,6 @@ export default function EmployeeScanPage() {
         console.log('API Response data:', data);
         
         if (data.success) {
-          // Play success sound (disabled for now)
-          // const audio = new Audio('/success-sound.mp3');
-          // audio.play().catch(e => console.log('Audio play failed:', e));
-          
           // وقت الخادم من استجابة الـ API (ساعة الخادم هي المرجع — لا ساعة الموبايل)
           setScanTime(data.attendance.time || new Date().toLocaleTimeString('ar-SA'));
 
