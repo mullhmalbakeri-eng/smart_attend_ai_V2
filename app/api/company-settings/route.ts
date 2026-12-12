@@ -71,18 +71,14 @@ export async function GET(request: NextRequest) {
       }
     );
   } catch (error) {
-    console.error('Failed to fetch company settings:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch settings' },
-      { 
-        status: 500,
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-        }
-      }
-    );
+    // رسالة الخطأ تُسجَل على الخادم فقط؛ والعميل يرى رسالة عربية عامة
+    return apiServerError('Failed to fetch company settings:', error, {
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      },
+    });
   }
 }
 

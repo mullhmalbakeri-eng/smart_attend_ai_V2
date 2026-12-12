@@ -30,8 +30,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json(employees, { status: 200 });
   } catch (error) {
-    console.error('GET /api/employees error:', error);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiServerError('GET /api/employees error:', error);
   }
 }
 

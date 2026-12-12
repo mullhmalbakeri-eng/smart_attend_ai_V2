@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
     const { token, confirmEarlyLeave } = await request.json();
 
     if (!token) {
-      return NextResponse.json({ error: "Token is required" }, { status: 400 });
+      return NextResponse.json({ error: "الرجاء إرفاق رمز المسح" }, { status: 400 });
     }
 
     // تحقق من الـ token JWT (يتضمن التحقق من الانتهاء) — التحقق بساعة الخادم دائماً
