@@ -58,8 +58,9 @@ export async function PATCH(
     const body = await request.json();
     const { name, role, departmentId, password } = body;
 
-    // سياسة كلمة المرور الموحدة خادمياً — إذا قُدمت كلمة جديدة فيجب أن تمرّ
-    if (password !== undefined) {
+    // سياسة كلمة المرور الموحدة خادمياً — إذا قُدمت كلمة جديدة فيجب أن تمرّ.
+    // السلسلة الفارغة في التعديل تعني «الإبقاء على كلمة المرور الحالية».
+    if (password !== undefined && password !== '') {
       const passwordError = passwordPolicyError(password);
       if (passwordError) {
         return NextResponse.json({ error: passwordError }, { status: 400 });

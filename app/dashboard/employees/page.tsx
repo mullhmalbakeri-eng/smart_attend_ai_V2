@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '@/lib/fetcher';
 import { formatArabicDateShort } from '@/lib/format';
-import { MIN_PASSWORD_LENGTH } from '@/lib/password';
+import { MIN_PASSWORD_LENGTH, PASSWORD_POLICY_HINT, passwordPolicyError } from '@/lib/password';
 
 interface Employee {
   id: number;
@@ -58,6 +58,7 @@ export default function EmployeeDirectory() {
   });
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
 
   const fetchEmployees = async () => {
     try {
@@ -103,19 +104,30 @@ export default function EmployeeDirectory() {
     return name.split(' ').map(n => n[0]).join('').toUpperCase();
   };
 
+  const openAddModal = () => {
+    setFormError('');
+    setPasswordError('');
+    setShowAddModal(true);
+  };
+
   const handleSubmit = async () => {
-    if (!formData.name || !formData.email || !formData.departmentId || !formData.password) {
-      alert('جميع الحقول مطلوبة');
+    setFormError('');
+    setPasswordError('');
+
+    if (!formData.name || !formData.email || !formData.departmentId) {
+      setFormError('جميع الحقول مطلوبة');
       return;
     }
-    if (formData.password.length < MIN_PASSWORD_LENGTH) {
-      alert(`كلمة المرور يجب أن تكون ${MIN_PASSWORD_LENGTH} أحرف على الأقل`);
+
+    // نفس سياسة الخادم — تظهر بجانب الحقل فوراً بلا نافذة تنبيه ولا إغلاق صامت
+    const passwordError = passwordPolicyError(formData.password);
+    if (passwordError) {
+      setPasswordError(passwordError);
       return;
     }
 
     try {
       setFormLoading(true);
-      setFormError('');
 
       const response = await fetch('/api/employees', {
         method: 'POST',
@@ -125,12 +137,22 @@ export default function EmployeeDirectory() {
         body: JSON.stringify(formData),
       });
 
+      const data = await response.json().catch(() => ({}));
+
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || 'Failed to add employee');
+        const message =
+          typeof data.error === 'string'
+            ? data.error
+            : 'تعذّر إضافة الموظف، يرجى المحاولة لاحقاً';
+        if (message.includes('كلمة المرور')) {
+          setPasswordError(message);
+        } else {
+          setFormError(message);
+        }
+        return;
       }
 
-      const newEmployee = await response.json();
+      const newEmployee = data;
       setEmployees([...employees, newEmployee]);
       
       // Reset form
@@ -139,10 +161,8 @@ export default function EmployeeDirectory() {
       
       alert('تم إضافة الموظف بنجاح');
       
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'حدث خطأ غير متوقع';
-      setFormError(message);
-      alert(`خطأ: ${message}`);
+    } catch {
+      setFormError('تعذّر الاتصال بالخادم، يرجى المحاولة لاحقاً');
     } finally {
       setFormLoading(false);
     }
@@ -191,7 +211,7 @@ export default function EmployeeDirectory() {
             <motion.button
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
-              onClick={() => setShowAddModal(true)}
+              onClick={openAddModal}
               className="flex items-center space-x-2 space-x-reverse bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-lg font-medium transition-colors shadow-lg shadow-indigo-600/25"
             >
               <UserPlus className="h-5 w-5" />
@@ -339,12 +359,27 @@ export default function EmployeeDirectory() {
                   <input
                     type="password"
                     value={formData.password}
-                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    className="w-full px-4 py-3 bg-white/5 backdrop-blur-lg border border-slate-800 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-50 placeholder-slate-400"
+                    onChange={(e) => {
+                      setFormData({ ...formData, password: e.target.value });
+                      if (passwordError) setPasswordError('');
+                    }}
+                    className={`w-full px-4 py-3 bg-white/5 backdrop-blur-lg border rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-50 placeholder-slate-400 ${
+                      passwordError ? 'border-red-500/60' : 'border-slate-800'
+                    }`}
                     placeholder={`${MIN_PASSWORD_LENGTH} أحرف على الأقل`}
                     minLength={MIN_PASSWORD_LENGTH}
                     autoComplete="new-password"
+                    aria-invalid={passwordError ? true : undefined}
+                    aria-describedby="employee-password-hint"
                   />
+                  <p id="employee-password-hint" className="mt-1 text-xs text-slate-400">
+                    {PASSWORD_POLICY_HINT}
+                  </p>
+                  {passwordError && (
+                    <p className="mt-1 text-sm text-red-400" role="alert">
+                      {passwordError}
+                    </p>
+                  )}
                 </div>
 
                 <div>

@@ -86,8 +86,9 @@ export async function PATCH(req: Request) {
       );
     }
 
-    // سياسة كلمة المرور الموحدة خادمياً — إذا قُدمت كلمة جديدة فيجب أن تمرّ
-    if (data.password !== undefined) {
+    // سياسة كلمة المرور الموحدة خادمياً — إذا قُدمت كلمة جديدة فيجب أن تمرّ.
+    // السلسلة الفارغة في التعديل تعني «الإبقاء على كلمة المرور الحالية».
+    if (data.password !== undefined && data.password !== '') {
       const passwordError = passwordPolicyError(data.password);
       if (passwordError) {
         return NextResponse.json({ error: passwordError }, { status: 400 });

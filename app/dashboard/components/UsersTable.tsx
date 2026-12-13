@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { Search, Plus, Edit, Trash2, X, User, Mail, Shield, RotateCcw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/fetcher';
+import { PASSWORD_POLICY_HINT, passwordPolicyError } from '@/lib/password';
 
 interface Employee {
   id: number;
@@ -31,6 +32,8 @@ export default function UsersTable() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [employeeToEdit, setEmployeeToEdit] = useState<Employee | null>(null);
   const [formData, setFormData] = useState({
     name: '',
@@ -96,14 +99,38 @@ export default function UsersTable() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
+    setPasswordError('');
+
+    // في الإضافة كلمة المرور مطلوبة، وفي التعديل الفراغ يعني الإبقاء على الحالية.
+    if (!employeeToEdit || formData.password.length > 0) {
+      const passwordValidation = passwordPolicyError(formData.password);
+      if (passwordValidation) {
+        setPasswordError(passwordValidation);
+        return;
+      }
+    }
+
     setLoading(true);
 
     try {
       const url = '/api/employees';
       const method = employeeToEdit ? 'PATCH' : 'POST';
-      const payload = employeeToEdit
-        ? { ...formData, id: employeeToEdit.id }
-        : formData;
+      const payload: {
+        name: string;
+        email: string;
+        role: string;
+        departmentId: string;
+        password?: string;
+        id?: number;
+      } = {
+        name: formData.name,
+        email: formData.email,
+        role: formData.role,
+        departmentId: formData.departmentId,
+        ...(formData.password ? { password: formData.password } : {}),
+        ...(employeeToEdit ? { id: employeeToEdit.id } : {}),
+      };
       
       const response = await apiFetch(url, {
         method,
@@ -113,21 +140,37 @@ export default function UsersTable() {
         body: JSON.stringify(payload),
       });
 
-      if (response.ok) {
-        await fetchEmployees();
-        router.refresh();
-        setIsModalOpen(false);
-        setEmployeeToEdit(null);
-        setFormData({
-          name: '',
-          email: '',
-          role: 'EMPLOYEE',
-          departmentId: '',
-          password: ''
-        });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const message =
+          typeof data.error === 'string'
+            ? data.error
+            : employeeToEdit
+              ? 'تعذّر تعديل الموظف، يرجى المحاولة لاحقاً'
+              : 'تعذّر إضافة الموظف، يرجى المحاولة لاحقاً';
+        if (message.includes('كلمة المرور')) {
+          setPasswordError(message);
+        } else {
+          setFormError(message);
+        }
+        return;
       }
-    } catch (error) {
-      console.error('Error saving employee:', error);
+
+      await fetchEmployees();
+      router.refresh();
+      setIsModalOpen(false);
+      setEmployeeToEdit(null);
+      setFormError('');
+      setPasswordError('');
+      setFormData({
+        name: '',
+        email: '',
+        role: 'EMPLOYEE',
+        departmentId: '',
+        password: ''
+      });
+    } catch {
+      setFormError('تعذّر الاتصال بالخادم، يرجى المحاولة لاحقاً');
     } finally {
       setLoading(false);
     }
@@ -135,6 +178,8 @@ export default function UsersTable() {
 
   const handleEdit = (employee: Employee) => {
     setEmployeeToEdit(employee);
+    setFormError('');
+    setPasswordError('');
     setFormData({
       name: employee.name,
       email: employee.email,
@@ -179,7 +224,8 @@ export default function UsersTable() {
   };
 
   const handleAddEmployee = () => {
-    console.log('Add Employee button clicked - Opening modal');
+    setFormError('');
+    setPasswordError('');
     setIsModalOpen(true);
   };
 
@@ -342,6 +388,14 @@ export default function UsersTable() {
             </div>
             
             <form onSubmit={handleSubmit} className="space-y-5">
+              {formError && (
+                <div
+                  role="alert"
+                  className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700"
+                >
+                  {formError}
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-2">الاسم الكامل</label>
                 <input
@@ -403,11 +457,27 @@ export default function UsersTable() {
                 <input
                   type="password"
                   value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="w-full px-4 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  onChange={(e) => {
+                    setFormData({ ...formData, password: e.target.value });
+                    if (passwordError) setPasswordError('');
+                  }}
+                  className={`w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent ${
+                    passwordError ? 'border-red-400' : 'border-slate-200'
+                  }`}
                   placeholder={employeeToEdit ? "اتركها فارغة للإبقاء على كلمة المرور الحالية" : "أدخل كلمة المرور"}
                   required={!employeeToEdit}
+                  autoComplete="new-password"
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby="users-password-hint"
                 />
+                <p id="users-password-hint" className="mt-1 text-xs text-slate-500">
+                  {PASSWORD_POLICY_HINT}
+                </p>
+                {passwordError && (
+                  <p className="mt-1 text-sm text-red-600" role="alert">
+                    {passwordError}
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-end gap-3 pt-4">
