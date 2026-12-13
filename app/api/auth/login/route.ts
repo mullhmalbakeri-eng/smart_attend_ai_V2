@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { signSession } from '@/lib/auth';
+import { authCookieOptions, isHttpsRequest, sessionMaxAgeSeconds } from '@/lib/auth-cookie';
 import { failedLoginState, isLoginLocked, lockRemainingMinutes } from '@/lib/login-lockout';
 import { apiServerError } from '@/lib/api-error';
 
@@ -172,15 +173,12 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    response.cookies.set('auth-token', token, {
-      httpOnly: true,
-      path: '/',
-      sameSite: 'none',
-      // EMPLOYEE: 30 يوماً (يوافق مدة الـJWT) — ADMIN: 24 ساعة كما كان
-      maxAge:
-        user.role?.toUpperCase() === 'EMPLOYEE' ? 60 * 60 * 24 * 30 : 60 * 60 * 24,
-      secure: true, // دائماً true للعمل مع ngrok HTTPS
-    });
+    response.cookies.set(
+      'auth-token',
+      token,
+      // SameSite=Lax وSecure مشروط بـHTTPS (المدد كما هي في sessionMaxAgeSeconds)
+      authCookieOptions(isHttpsRequest(request.headers, request.url), sessionMaxAgeSeconds(user.role)),
+    );
 
     return response;
 

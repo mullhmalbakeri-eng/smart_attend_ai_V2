@@ -1,13 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { authCookieOptions, isHttpsRequest } from '@/lib/auth-cookie';
 
-export async function POST() {
+export async function POST(request: NextRequest) {
   const response = NextResponse.json({ success: true });
-  response.cookies.set('auth-token', '', {
-    httpOnly: true,
-    path: '/',
-    sameSite: 'none',
-    secure: true,
-    maxAge: 0,
-  });
+  response.cookies.set(
+    'auth-token',
+    '',
+    authCookieOptions(isHttpsRequest(request.headers, request.url), 0),
+  );
   return response;
 }
