@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, X, CheckCircle, AlertCircle, ArrowRight, User, Smartphone, Calendar } from "lucide-react";
 import Link from "next/link";
@@ -11,7 +11,7 @@ import {
   CORRECTION_REASON_CATEGORIES,
   type CorrectionReasonCategory,
 } from '@/lib/correction-eligibility';
-import type { Html5QrcodeScanner as Html5QrcodeScannerType } from "html5-qrcode";
+import type { Html5Qrcode as Html5QrcodeType } from "html5-qrcode";
 
 interface MyCorrection {
   id: number;
@@ -70,6 +70,7 @@ export default function EmployeeScanPage() {
   const [myCorrections, setMyCorrections] = useState<MyCorrection[]>([]);
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
+  const html5QrcodeRef = useRef<Html5QrcodeType | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -161,7 +162,13 @@ export default function EmployeeScanPage() {
   };
 
   useEffect(() => {
-    let scanner: Html5QrcodeScannerType | null = null;
+    const stopScanner = async () => {
+      const instance = html5QrcodeRef.current;
+      if (!instance) return;
+      html5QrcodeRef.current = null;
+      try { await instance.stop(); } catch { /* الكاميرا متوقفة أصلاً */ }
+      try { instance.clear(); } catch { /* لا شيء للتنظيف */ }
+    };
 
     const startScanner = async () => {
       if (isScanning && !result) {
@@ -178,42 +185,44 @@ export default function EmployeeScanPage() {
         
         const element = document.getElementById("reader");
         if (element) {
-          const { Html5QrcodeScanner } = await import("html5-qrcode");
+          const { Html5Qrcode } = await import("html5-qrcode");
             
-          // Mobile-optimized scanner settings
-          const scannerConfig = isMobile ? {
-            fps: 15,
-            qrbox: { width: 300, height: 300 },
-            aspectRatio: 1.0,
-            videoConstraints: {
-              facingMode: 'environment',
-              width: { min: 640, ideal: 1280, max: 1920 },
-              height: { min: 480, ideal: 720, max: 1080 }
-            }
-          } : {
-            fps: 10,
-            qrbox: { width: 250, height: 250 },
-            aspectRatio: 1.0
-          };
-            
-          scanner = new Html5QrcodeScanner(
-            "reader",
-            scannerConfig,
-            false
-          );
+          // كاميرا فقط عبر المحرك الأساسي — لا مسار ملف إطلاقاً في هذه الواجهة،
+          // ولا واجهة جاهزة من المكتبة بنصوص إنجليزية ثابتة لا تُترجم.
+          const html5Qrcode = new Html5Qrcode("reader");
+          html5QrcodeRef.current = html5Qrcode;
+          const cameraConfig = isMobile
+            ? {
+                facingMode: 'environment',
+                width: { min: 640, ideal: 1280, max: 1920 },
+                height: { min: 480, ideal: 720, max: 1080 },
+              }
+            : { facingMode: 'user' };
+          const scanConfig = isMobile
+            ? { fps: 15, qrbox: { width: 300, height: 300 }, aspectRatio: 1.0 }
+            : { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 };
 
-          scanner.render(
-            async (decodedText: string) => {
-              setResult(decodedText);
-              scanner?.clear();
-              // eslint-disable-next-line react-hooks/immutability -- handleVerify معرّفة كدالة مُعلنة (hoisted) وتُستدعى داخل callback بعد اكتمال الرندر
-              handleVerify(decodedText);
-            },
-            (error: string) => { 
-              // تجاهل أخطاء المسح اللحظية 
-              console.log('Scanning error (normal):', error);
-            }
-          );
+          try {
+            await html5Qrcode.start(
+              cameraConfig,
+              scanConfig,
+              (decodedText: string) => {
+                setResult(decodedText);
+                void stopScanner();
+                // eslint-disable-next-line react-hooks/immutability -- handleVerify معرّفة كدالة مُعلنة (hoisted) وتُستدعى داخل callback بعد بدء الكاميرا
+                handleVerify(decodedText);
+              },
+              () => {
+                // تجاهل أخطاء فك الرمز اللحظية أثناء المسح
+              }
+            );
+          } catch {
+            await stopScanner();
+            setErrorMessage('تعذّر فتح الكاميرا — تأكد من السماح بالوصول إليها وحاول مجدداً');
+            setShowError(true);
+            setIsScanning(false);
+            setTimeout(() => setShowError(false), 5000);
+          }
         }
       }
     };
@@ -221,11 +230,7 @@ export default function EmployeeScanPage() {
     startScanner();
 
     return () => {
-      if (scanner) {
-        try {
-          scanner.clear();
-        } catch {}
-      }
+      void stopScanner();
     };
   }, [isScanning, result, cameraPermission, isMobile]);
 
