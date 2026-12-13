@@ -16,6 +16,54 @@ const STATUS_LABELS: Record<string, string> = {
   EARLY_LEAVE: 'انصراف مبكر',
 };
 
+const STATUS_BADGES: Record<string, string> = {
+  LATE: 'border-amber-200 bg-amber-100 text-amber-800',
+  ON_TIME: 'border-green-200 bg-green-100 text-green-800',
+  EARLY_LEAVE: 'border-blue-200 bg-blue-100 text-blue-800',
+};
+
+// شارة الحالة الملوّنة — تُوحَّد هنا ليبقى الجدول والبطاقة متطابقين
+function StatusBadge({ status }: { status: string }) {
+  const tone = STATUS_BADGES[status] || 'border-slate-200 bg-slate-100 text-slate-700';
+  return (
+    <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${tone}`}>
+      {STATUS_LABELS[status] || status}
+    </span>
+  );
+}
+
+// «تصحيح معتمد» شارة صغيرة مستقلة عن السبب
+function CorrectionBadge() {
+  return (
+    <span className="inline-flex items-center whitespace-nowrap rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-semibold text-purple-700">
+      تصحيح معتمد
+    </span>
+  );
+}
+
+type RecentCheckIn = {
+  lateReason?: string | null;
+  isCorrection?: boolean;
+};
+
+// عمود الملاحظة: السبب إن وُجد و/أو شارة التصحيح — بلا «السبب: —» حين لا سبب
+function CheckInNote({ checkIn }: { checkIn: RecentCheckIn }) {
+  const hasReason = Boolean(checkIn.lateReason);
+  if (!hasReason && !checkIn.isCorrection) {
+    return <span className="text-slate-400">—</span>;
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {hasReason && (
+        <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+          {lateReasonLabel(checkIn.lateReason)}
+        </span>
+      )}
+      {checkIn.isCorrection && <CorrectionBadge />}
+    </span>
+  );
+}
+
 async function fetcher(url: string) {
   const response = await fetch(url);
   if (!response.ok) {
@@ -242,21 +290,65 @@ export default function Dashboard() {
         {recentCheckIns.length === 0 ? (
           <p className="text-slate-500 text-sm">لا توجد تسجيلات اليوم بعد.</p>
         ) : (
-          <ul className="divide-y divide-slate-100">
-            {recentCheckIns.map((checkIn) => (
-              <li key={checkIn.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                <span className="font-medium text-slate-800">{checkIn.userName}</span>
-                <span className="text-slate-500">{checkIn.department || '—'}</span>
-                <span className="text-slate-700">{checkIn.time}</span>
-                <span className="text-slate-700">{checkIn.type === 'IN' ? 'دخول' : 'خروج'}</span>
-                <span className="text-slate-700">{STATUS_LABELS[checkIn.status] || checkIn.status}</span>
-                <span className="text-slate-500">
-                  السبب: {checkIn.lateReason ? lateReasonLabel(checkIn.lateReason) : '—'}
-                  {checkIn.isCorrection ? ' · تصحيح معتمد' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <>
+            {/* جدول بأعمدة ثابتة وعناوين ثابتة — من md فما فوق */}
+            <div className="hidden md:block">
+              <table className="w-full table-fixed border-collapse text-sm">
+                <colgroup>
+                  <col className="w-[30%]" />
+                  <col className="w-[16%]" />
+                  <col className="w-[10%]" />
+                  <col className="w-[18%]" />
+                  <col className="w-[26%]" />
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-slate-200">
+                    <th scope="col" className="py-2 pl-3 text-right text-xs font-bold text-slate-500">الموظف</th>
+                    <th scope="col" className="py-2 pl-3 text-right text-xs font-bold text-slate-500">الوقت</th>
+                    <th scope="col" className="py-2 pl-3 text-right text-xs font-bold text-slate-500">النوع</th>
+                    <th scope="col" className="py-2 pl-3 text-right text-xs font-bold text-slate-500">الحالة</th>
+                    <th scope="col" className="py-2 text-right text-xs font-bold text-slate-500">ملاحظة</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentCheckIns.map((checkIn) => (
+                    <tr key={checkIn.id} className="border-b border-slate-100 align-top last:border-b-0">
+                      <td className="py-3 pl-3">
+                        <p className="truncate font-semibold text-slate-800">{checkIn.userName}</p>
+                        <p className="truncate text-xs text-slate-500">{checkIn.department || '—'}</p>
+                      </td>
+                      <td className="truncate py-3 pl-3 text-slate-700">{checkIn.time}</td>
+                      <td className="truncate py-3 pl-3 text-slate-700">{checkIn.type === 'IN' ? 'دخول' : 'خروج'}</td>
+                      <td className="py-3 pl-3"><StatusBadge status={checkIn.status} /></td>
+                      <td className="py-3"><CheckInNote checkIn={checkIn} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* بطاقات مرتبة على العرض 390 — بلا تمرير أفقي */}
+            <ul className="space-y-3 md:hidden">
+              {recentCheckIns.map((checkIn) => (
+                <li key={checkIn.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-slate-800">{checkIn.userName}</p>
+                      <p className="truncate text-xs text-slate-500">{checkIn.department || '—'}</p>
+                    </div>
+                    <StatusBadge status={checkIn.status} />
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700">
+                    <span className="whitespace-nowrap">{checkIn.time}</span>
+                    <span className="whitespace-nowrap">{checkIn.type === 'IN' ? 'دخول' : 'خروج'}</span>
+                  </div>
+                  <div className="mt-2">
+                    <CheckInNote checkIn={checkIn} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
 
