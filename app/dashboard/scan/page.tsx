@@ -33,6 +33,25 @@ function localDateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// html5Qrcode.start() يرفض أحياناً بنص (وليس بكائن خطأ) مثل
+// "Error getting userMedia, error = NotAllowedError: Permission denied".
+// فتُشتق القيم من النص عند الحاجة حتى تُعرض للتجربة على الجهاز.
+function describeCameraError(error: unknown): { name: string; message: string } {
+  if (error instanceof Error) {
+    return { name: error.name || 'Error', message: error.message || String(error) };
+  }
+  if (typeof error === 'string') {
+    const marker = 'error = ';
+    const markerIndex = error.indexOf(marker);
+    const raw = markerIndex >= 0 ? error.slice(markerIndex + marker.length) : error;
+    const separator = raw.indexOf(': ');
+    if (separator > 0) return { name: raw.slice(0, separator), message: raw.slice(separator + 2) };
+    return { name: 'Error', message: raw };
+  }
+  if (error === null || error === undefined) return { name: 'Error', message: 'خطأ غير معروف' };
+  return { name: 'Error', message: String(error) };
+}
+
 export default function EmployeeScanPage() {
   const [isScanning, setIsScanning] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -70,7 +89,13 @@ export default function EmployeeScanPage() {
   const [myCorrections, setMyCorrections] = useState<MyCorrection[]>([]);
   const [errorMessage, setErrorMessage] = useState('');
   const [showError, setShowError] = useState(false);
+  // تفاصيل تشخيص فشل الكاميرا تُعرض تحت رسالة الخطأ على الجوال
+  const [cameraErrorDetail, setCameraErrorDetail] = useState<{ name: string; message: string; secureContext: boolean } | null>(null);
   const html5QrcodeRef = useRef<Html5QrcodeType | null>(null);
+  // قراءة نوع الجهاز لحظة بدء المسح دون إعادة تشغيل الماسح عند تغيّرها
+  const isMobileRef = useRef(false);
+  // تسلسل جلسات البدء/الإيقاف: لا يُستدعى start مرتين قبل انتهاء الجلسة السابقة
+  const activeRunRef = useRef<Promise<void> | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -110,6 +135,7 @@ export default function EmployeeScanPage() {
     // Check if mobile device
     const checkMobile = () => {
       const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+      isMobileRef.current = isMobileDevice;
       setIsMobile(isMobileDevice);
     };
     checkMobile();
@@ -142,97 +168,139 @@ export default function EmployeeScanPage() {
     checkCameraPermission();
   }, []);
 
-  const requestCameraPermission = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { 
-          facingMode: isMobile ? 'environment' : 'user',
-          width: { ideal: isMobile ? 1280 : 640 },
-          height: { ideal: isMobile ? 720 : 480 }
-        } 
-      });
-      stream.getTracks().forEach(track => track.stop());
-      setCameraPermission('granted');
-      return true;
-    } catch {
-      // صامت: رفض الإذن حالة متوقعة يعالجها الزر برسالة للمستخدم — بلا خطأ كونسول
-      setCameraPermission('denied');
-      return false;
-    }
-  };
-
   useEffect(() => {
+    if (!isScanning || result) return;
+
+    let disposed = false;
+    const previousRun = activeRunRef.current;
+
     const stopScanner = async () => {
       const instance = html5QrcodeRef.current;
-      if (!instance) return;
       html5QrcodeRef.current = null;
-      try { await instance.stop(); } catch { /* الكاميرا متوقفة أصلاً */ }
+      if (!instance) return;
+      try { await instance.stop(); } catch { /* الكاميرا متوقفة أصلاً أو لم تبدأ */ }
       try { instance.clear(); } catch { /* لا شيء للتنظيف */ }
     };
 
-    const startScanner = async () => {
-      if (isScanning && !result) {
-        // Request camera permission first
-        const hasPermission = cameraPermission === 'granted' || await requestCameraPermission();
-        
-        if (!hasPermission) {
-          alert('يرجى السماح بالوصول إلى الكاميرا لمسح الباركود');
-          setIsScanning(false);
-          return;
-        }
-
-        await new Promise(r => setTimeout(r, 200)); 
-        
-        const element = document.getElementById("reader");
+    // لا يُطلب بدء الكاميرا قبل أن يكون عنصر الماسح ظاهراً وله عرض فعلي،
+    // وإلا بُنيت واجهة الفيديو على عرض صفر (DEFAULT_WIDTH) وربما بثّ غير مرئي.
+    const waitForReader = async (): Promise<HTMLElement | null> => {
+      const deadline = Date.now() + 2000;
+      for (;;) {
+        const element = document.getElementById('reader');
         if (element) {
-          const { Html5Qrcode } = await import("html5-qrcode");
-            
-          // كاميرا فقط عبر المحرك الأساسي — لا مسار ملف إطلاقاً في هذه الواجهة،
-          // ولا واجهة جاهزة من المكتبة بنصوص إنجليزية ثابتة لا تُترجم.
-          const html5Qrcode = new Html5Qrcode("reader");
-          html5QrcodeRef.current = html5Qrcode;
-          const cameraConfig = isMobile
-            ? {
-                facingMode: 'environment',
-                width: { min: 640, ideal: 1280, max: 1920 },
-                height: { min: 480, ideal: 720, max: 1080 },
-              }
-            : { facingMode: 'user' };
-          const scanConfig = isMobile
-            ? { fps: 15, qrbox: { width: 300, height: 300 }, aspectRatio: 1.0 }
-            : { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 };
-
-          try {
-            await html5Qrcode.start(
-              cameraConfig,
-              scanConfig,
-              (decodedText: string) => {
-                setResult(decodedText);
-                void stopScanner();
-                // eslint-disable-next-line react-hooks/immutability -- handleVerify معرّفة كدالة مُعلنة (hoisted) وتُستدعى داخل callback بعد بدء الكاميرا
-                handleVerify(decodedText);
-              },
-              () => {
-                // تجاهل أخطاء فك الرمز اللحظية أثناء المسح
-              }
-            );
-          } catch {
-            await stopScanner();
-            setErrorMessage('تعذّر فتح الكاميرا — تأكد من السماح بالوصول إليها وحاول مجدداً');
-            setShowError(true);
-            setIsScanning(false);
-            setTimeout(() => setShowError(false), 5000);
-          }
+          const rect = element.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) return element;
         }
+        if (Date.now() >= deadline) return element;
+        await new Promise((resolve) => setTimeout(resolve, 50));
       }
     };
 
-    startScanner();
-
-    return () => {
-      void stopScanner();
+    const failToStart = (error: unknown) => {
+      const info = describeCameraError(error);
+      setCameraErrorDetail({
+        name: info.name,
+        message: info.message,
+        secureContext: typeof window !== 'undefined' ? window.isSecureContext : false,
+      });
+      setErrorMessage('تعذّر فتح الكاميرا — تأكد من السماح بالوصول إليها وحاول مجدداً');
+      setShowError(true);
+      setIsScanning(false);
+      window.setTimeout(() => setShowError(false), 8000);
     };
-  }, [isScanning, result, cameraPermission, isMobile]);
+
+    const run = (async () => {
+      try {
+        // تسلسل الجلسات: لا يبدأ ماسح جديد قبل انتهاء البدء والإيقاف السابقين،
+        // حتى لا تنافس كاميرا جديدة كاميراً ما زالت مفتوحة على أندرويد.
+        if (previousRun) await previousRun;
+        if (disposed) return;
+
+        const element = await waitForReader();
+        if (disposed) return;
+        if (!element) {
+          failToStart(new Error('عنصر المسح #reader غير موجود'));
+          return;
+        }
+        if (element.getBoundingClientRect().width === 0) {
+          failToStart(new Error('عنصر المسح #reader موجود لكن بلا عرض'));
+          return;
+        }
+
+        const { Html5Qrcode } = await import("html5-qrcode");
+        if (disposed) return;
+
+        const mobile = isMobileRef.current;
+        const scanConfig = mobile
+          ? { fps: 15, qrbox: { width: 300, height: 300 }, aspectRatio: 1.0 }
+          : { fps: 10, qrbox: { width: 250, height: 250 }, aspectRatio: 1.0 };
+
+        const onDecoded = (decodedText: string) => {
+          setResult(decodedText);
+          void stopScanner();
+          // handleVerify معرّفة كدالة مُعلنة (hoisted) وتُستدعى داخل callback بعد بدء الكاميرا
+          handleVerify(decodedText);
+        };
+        // تجاهل أخطاء فك الرمز اللحظية أثناء المسح
+        const onScanError = () => {};
+
+        let lastError: unknown = null;
+
+        // كل محاولة بمثيل جديد: بعد فشل start يبقى المثيل في انتقال معلّقة
+        // (لم يُلغَ لأن الرفض حدث قبل cancel) تمنع أي محاولة تالية على المثيل نفسه.
+        const attempt = async (cameraConfig: MediaTrackConstraints): Promise<boolean> => {
+          if (disposed) return false;
+          const html5Qrcode = new Html5Qrcode("reader");
+          html5QrcodeRef.current = html5Qrcode;
+          try {
+            // كاميرا فقط عبر المحرك الأساسي — لا مسار ملف إطلاقاً في هذه الواجهة،
+            // ولا واجهة جاهزة من المكتبة بنصوص إنجليزية ثابتة لا تُترجم.
+            // المكتبة تقبل كائناً بفتاح واحد حصراً: facingMode أو deviceId.
+            await html5Qrcode.start(cameraConfig, scanConfig, onDecoded, onScanError);
+          } catch (error) {
+            lastError = error;
+            html5QrcodeRef.current = null;
+            try { await html5Qrcode.stop(); } catch { /* الكاميرا لم تبدأ فعلاً */ }
+            return false;
+          }
+          if (disposed) {
+            // الجلسة أُلغيت أثناء البدء — أُوقف البث فوراً بدل تركه مفتوحاً
+            html5QrcodeRef.current = null;
+            try { await html5Qrcode.stop(); } catch { /* توقّف أصلاً */ }
+            return false;
+          }
+          return true;
+        };
+
+        // المحاولة الأولى: الكاميرا المفضلة عبر facingMode بدون قيد exact
+        if (await attempt({ facingMode: mobile ? 'environment' : 'user' })) return;
+
+        // المحاولة الثانية: أي كاميرا متاحة من getCameras()
+        try {
+          const cameras = await Html5Qrcode.getCameras();
+          for (const camera of cameras) {
+            if (disposed) return;
+            if (await attempt({ deviceId: { exact: camera.id } })) return;
+          }
+        } catch (error) {
+          lastError = error;
+        }
+
+        if (disposed) return;
+        failToStart(lastError ?? new Error('لا توجد كاميرا متاحة على الجهاز'));
+      } catch (error) {
+        if (!disposed) failToStart(error);
+      }
+    })();
+
+    const guardedRun = run.catch(() => undefined);
+    activeRunRef.current = guardedRun;
+    return () => {
+      disposed = true;
+      activeRunRef.current = guardedRun.then(stopScanner);
+    };
+  }, [isScanning, result]);
 
   useEffect(() => {
     let cancelled = false;
@@ -333,6 +401,7 @@ export default function EmployeeScanPage() {
   }
 
   async function handleVerify(token: string) {
+    setCameraErrorDetail(null);
     try {
       const res = await apiFetch("/api/attendance/scan", {
         method: "POST",
@@ -406,6 +475,7 @@ export default function EmployeeScanPage() {
   }
 
   const handleScan = async () => {
+    setCameraErrorDetail(null);
     // Request camera permission before starting scan
     if (cameraPermission === 'denied') {
       setErrorMessage('تم رفض إذن الكاميرا. يرجى تفعيله من إعدادات المتصفح');
@@ -481,8 +551,22 @@ export default function EmployeeScanPage() {
           <p className="text-slate-800 font-bold text-lg leading-relaxed">
             {errorMessage}
           </p>
+          {cameraErrorDetail && (
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-right">
+              <p className="mb-1 text-[11px] font-bold text-slate-500">تفاصيل تشخيصية للكاميرا</p>
+              <p className="text-[11px] leading-5 text-slate-700 break-all" dir="ltr">
+                <span className="font-bold">error.name:</span> {cameraErrorDetail.name}
+              </p>
+              <p className="text-[11px] leading-5 text-slate-700 break-all" dir="ltr">
+                <span className="font-bold">error.message:</span> {cameraErrorDetail.message}
+              </p>
+              <p className="text-[11px] leading-5 text-slate-700 break-all" dir="ltr">
+                <span className="font-bold">window.isSecureContext:</span> {String(cameraErrorDetail.secureContext)}
+              </p>
+            </div>
+          )}
           <button
-            onClick={() => { setShowError(false); setEarlyConfirmNeeded(false); }}
+            onClick={() => { setShowError(false); setEarlyConfirmNeeded(false); setCameraErrorDetail(null); }}
             className="mt-4 px-6 py-2 bg-slate-100 hover:bg-slate-200
                        text-slate-700 rounded-xl text-sm font-medium transition-colors"
           >
