@@ -131,8 +131,8 @@ export default function DepartmentsPage() {
       </div>
 
       {/* Professional Table */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-        <Table>
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm w-full max-w-full overflow-x-auto">
+        <Table className="min-w-[560px]">
           <TableHeader>
             <TableRow className="bg-gray-50 border-b border-gray-200">
               <TableHead className="text-right font-semibold text-gray-900 py-4 px-6">اسم القسم</TableHead>

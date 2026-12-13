@@ -208,7 +208,7 @@ export default function DynamicScanner({
 
   if (!mounted) {
     return (
-      <div className={`bg-[#f8fafc] min-h-screen p-8 ${className}`}>
+      <div className={`bg-[#f8fafc] min-h-screen p-4 sm:p-8 ${className}`}>
         <div className="flex items-center justify-center h-full">
           <div className="text-[#475569]">Loading...</div>
         </div>
@@ -218,7 +218,7 @@ export default function DynamicScanner({
 
   if (isScreen) {
     return (
-      <div className={`bg-[#f8fafc] min-h-screen p-8 ${className}`}>
+      <div className={`bg-[#f8fafc] min-h-screen p-4 sm:p-8 ${className}`}>
         <div className="flex flex-col items-center mt-6">
           {/* eslint-disable-next-line @next/next/no-img-element -- شعار خارجي بلا إعدادات next/image */}
           <img src={logoUrl} alt={companyName} className="h-24 w-auto object-contain" />
@@ -231,11 +231,11 @@ export default function DynamicScanner({
           </p>
         </div>
 
-        <div className="flex flex-col items-center mt-8">
-          <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-8">
-            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+        <div className="flex flex-col items-center mt-8 w-full">
+          <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-4 sm:p-8 w-full max-w-[450px]">
+            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 w-full">
               {token ? (
-                <QRCodeSVG value={token} size={450} level="H" includeMargin={true} />
+                <QRCodeSVG value={token} size={450} level="H" includeMargin={true} className="h-auto w-full" style={{ width: '100%', maxWidth: 450, height: 'auto' }} />
               ) : (
                 <div className="flex flex-col items-center justify-center h-[200px] text-center">
                   <p className="text-blue-600 animate-pulse mb-2">
@@ -311,15 +311,17 @@ export default function DynamicScanner({
       </div>
 
       <div className="flex flex-col items-center mt-8">
-        <div className="relative">
-          <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-8 max-w-[450x]">
-            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200">
+        <div className="relative w-full max-w-[450px]">
+          <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-4 sm:p-8 w-full">
+            <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 w-full">
               {token ? (
                 <QRCodeSVG
                   value={token}
                   size={450}
                   level="H"
                   includeMargin={true}
+                  className="h-auto w-full"
+                  style={{ width: '100%', maxWidth: 450, height: 'auto' }}
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center h-[200px] text-center">

@@ -446,7 +446,7 @@ export default function ReportsPage() {
         className="bg-white border border-slate-200 rounded-lg shadow-sm"
       >
         <div className="max-w-7xl mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <motion.div
                 whileHover={{ scale: 1.05 }}
@@ -461,7 +461,7 @@ export default function ReportsPage() {
                 <p className="text-slate-600">عرض وتصدير سجلات الحضور المتقدمة</p>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <motion.input
                 whileFocus={{ scale: 1.02 }}
                 type="date"

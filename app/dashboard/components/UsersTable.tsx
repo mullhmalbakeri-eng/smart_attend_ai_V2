@@ -268,8 +268,8 @@ export default function UsersTable() {
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full">
+      <div className="w-full max-w-full overflow-x-auto">
+        <table className="w-full min-w-[720px]">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="text-right px-6 py-3 text-sm font-medium text-slate-900">الموظف</th>
