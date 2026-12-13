@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/auth";
 import { getAttendanceSettings } from "@/lib/attendance-logic";
 import { computeDaySummary } from "@/lib/day-summary";
+import { formatDateKey } from "@/lib/nabd/exceptional-day";
 import { formatClockTime } from "@/lib/format";
 
 // إحصائيات اللوحة والمراقبة من الدالة اليومية المشتركة نفسها (lib/day-summary):
@@ -44,6 +45,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     return NextResponse.json({
+      date: formatDateKey(today),
       totalEmployees: summary.activeEmployees,
       presentToday: summary.checkIns,
       absentToday: summary.absent,

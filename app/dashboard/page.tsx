@@ -2,12 +2,19 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Users, UserCheck, ClipboardCheck, Plus, FileText, Activity, RefreshCw, AlertTriangle } from "lucide-react";
+import { Users, UserCheck, ClipboardCheck, Plus, FileText, Activity, RefreshCw, AlertTriangle, Clock } from "lucide-react";
 import useSWR from 'swr';
 import NabdPulseCard from "./components/NabdPulseCard";
 import NabdRhythmCard from "./components/NabdRhythmCard";
 import NabdDriftCard from "./components/NabdDriftCard";
-import { formatClockTime, formatNumber } from "@/lib/format";
+import { formatArabicDateShort, formatClockTime, formatNumber } from "@/lib/format";
+import { lateReasonLabel } from "@/lib/late-reason";
+
+const STATUS_LABELS: Record<string, string> = {
+  LATE: 'متأخر',
+  ON_TIME: 'في الوقت',
+  EARLY_LEAVE: 'انصراف مبكر',
+};
 
 async function fetcher(url: string) {
   const response = await fetch(url);
@@ -48,10 +55,10 @@ export default function Dashboard() {
     isMounted ? '/api/dashboard/stats' : null, 
     fetcher, 
     {
-      refreshInterval: 0, // Disable auto-refresh
+      refreshInterval: 30000, // تحديث تلقائي كل 30 ثانية
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
-      dedupingInterval: 60000, // 1 minute deduping
+      dedupingInterval: 0, // بلا منع تكرار — حتى يمر التحديث الدوري كل 30 ثانية فعلياً
       onSuccess: () => {
         setLastRefresh(new Date());
         setSwrError(null);
@@ -78,6 +85,16 @@ export default function Dashboard() {
   const canShowStats = !isLoading && !swrError && !!stats;
   const formatStat = (value: unknown) =>
     canShowStats && typeof value === 'number' && Number.isFinite(value) ? formatNumber(value) : '—';
+
+  // التاريخ المعروض من الخادم (مفتاح يوم محلي) مقابل اليوم الفعلي عند العميل
+  const shownDateKey = typeof stats?.date === 'string' ? stats.date : null;
+  const todayKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}-${String(new Date().getDate()).padStart(2, '0')}`;
+  const shownDateLabel = shownDateKey ? formatArabicDateShort(new Date(`${shownDateKey}T00:00:00`)) : '—';
+  // المستبدل مستبعد خادمياً من recentCheckIns، ويُستبعد هنا أيضاً دفاعاً ثانياً
+  const recentCheckIns: Array<{ id: string; userName: string; department: string; time: string; type: string; status: string; isSuperseded?: boolean; isCorrection?: boolean; lateReason?: string | null }> =
+    Array.isArray(stats?.recentCheckIns)
+      ? stats.recentCheckIns.filter((checkIn: { isSuperseded?: boolean }) => !checkIn.isSuperseded)
+      : [];
 
   if (!isMounted) {
     return (
@@ -116,12 +133,22 @@ export default function Dashboard() {
       </div>
 
       {/* Last Refresh Time */}
-      <div className="text-left text-sm text-[#475569] mb-8">
+      <div className="text-left text-sm text-[#475569] mb-2">
         آخر تحديث: {formatClockTime(lastRefresh)}
       </div>
 
+      {/* التاريخ المعروض وتمييزه عن اليوم الفعلي */}
+      <div className="text-sm text-[#475569] mb-6">
+        التاريخ المعروض: {shownDateLabel}
+      </div>
+      {shownDateKey && shownDateKey !== todayKey && (
+        <div className="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800" role="alert">
+          تنبيه: البيانات المعروضة ليوم {shownDateLabel} وليست اليوم الفعلي.
+        </div>
+      )}
+
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-6 mb-8">
         <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
           <div className="flex items-center justify-between">
             <div>
@@ -167,6 +194,20 @@ export default function Dashboard() {
         <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
           <div className="flex items-center justify-between">
             <div>
+              <p className="text-sm font-medium text-slate-600 mb-1">المتأخرون اليوم</p>
+              <p className="text-3xl font-bold text-amber-600">
+                {formatStat(stats?.lateToday)}
+              </p>
+            </div>
+            <div className="w-12 h-12 bg-amber-50 rounded-lg flex items-center justify-center">
+              <Clock className="w-6 h-6 text-amber-600" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6">
+          <div className="flex items-center justify-between">
+            <div>
               <p className="text-sm font-medium text-slate-600 mb-1">لم يسجّل انصرافه</p>
               <p className="text-3xl font-bold text-amber-600">
                 {formatStat(stats?.missingCheckout)}
@@ -193,6 +234,30 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* آخر التسجيلات من recentCheckIns — المستبدل مستبعد */}
+      <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 mb-8">
+        <h2 className="text-xl font-bold text-[#1e293b] mb-4">آخر التسجيلات</h2>
+        {recentCheckIns.length === 0 ? (
+          <p className="text-slate-500 text-sm">لا توجد تسجيلات اليوم بعد.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {recentCheckIns.map((checkIn) => (
+              <li key={checkIn.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                <span className="font-medium text-slate-800">{checkIn.userName}</span>
+                <span className="text-slate-500">{checkIn.department || '—'}</span>
+                <span className="text-slate-700">{checkIn.time}</span>
+                <span className="text-slate-700">{checkIn.type === 'IN' ? 'دخول' : 'خروج'}</span>
+                <span className="text-slate-700">{STATUS_LABELS[checkIn.status] || checkIn.status}</span>
+                <span className="text-slate-500">
+                  السبب: {checkIn.lateReason ? lateReasonLabel(checkIn.lateReason) : '—'}
+                  {checkIn.isCorrection ? ' · تصحيح معتمد' : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* نبض الشركة — اقتراح يوم استثنائي (للأدمن) */}
